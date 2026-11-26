@@ -1,0 +1,1942 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chain-of-Thought Prompting 학습 노트 | NeurIPS 2022</title>
+  <style>
+    /* ==========================================================================
+       1. 디자인 토큰 및 기본 리셋 (외부 폰트/CDN 없음 - 시스템 폰트 스택 사용)
+       ========================================================================== */
+    :root {
+      --bg-page: #f8fafc;
+      --bg-card: #ffffff;
+      --bg-subtle: #f1f5f9;
+      --border-light: #e2e8f0;
+      --border-medium: #cbd5e1;
+
+      --text-primary: #0f172a;
+      --text-secondary: #334155;
+      --text-muted: #64748b;
+
+      --accent: #4f46e5;
+      --accent-hover: #4338ca;
+      --accent-soft: #eef2ff;
+      --accent-border: #c7d2fe;
+
+      --example-bg: #eff6ff;
+      --example-border: #3b82f6;
+      --example-title: #1d4ed8;
+
+      --trap-bg: #fff7ed;
+      --trap-border: #ef4444;
+      --trap-title: #b91c1c;
+
+      --correct-bg: #ecfdf5;
+      --correct-border: #10b981;
+      --correct-text: #065f46;
+
+      --wrong-bg: #fef2f2;
+      --wrong-border: #ef4444;
+      --wrong-text: #991b1b;
+
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.06), 0 2px 4px rgba(15, 23, 42, 0.04);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background-color: var(--bg-page);
+      color: var(--text-primary);
+      line-height: 1.7;
+      font-size: 16px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ==========================================================================
+       2. 상단 헤더 및 고정 탭 네비게이션
+       ========================================================================== */
+    .paper-header {
+      background: linear-gradient(135deg, #1e1b4b 0%, #312e81 55%, #4338ca 100%);
+      color: #ffffff;
+      padding: 32px 20px 28px;
+    }
+
+    .header-inner {
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    .venue-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      letter-spacing: 0.02em;
+    }
+
+    .badge-venue {
+      background: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+    }
+
+    .badge-org {
+      background: rgba(199, 210, 254, 0.2);
+      color: #e0e7ff;
+    }
+
+    .paper-title {
+      font-size: 1.75rem;
+      font-weight: 800;
+      line-height: 1.3;
+      letter-spacing: -0.02em;
+      margin-bottom: 10px;
+    }
+
+    .paper-authors {
+      font-size: 0.92rem;
+      color: #c7d2fe;
+      line-height: 1.5;
+    }
+
+    .paper-authors strong {
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    /* 상단 고정형 탭 네비게이션 */
+    .tab-nav-wrapper {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(255, 255, 255, 0.95);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border-light);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+
+    .tab-nav {
+      max-width: 960px;
+      margin: 0 auto;
+      display: flex;
+      gap: 6px;
+      padding: 10px 16px;
+    }
+
+    .tab-btn {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 14px;
+      border: 1px solid transparent;
+      border-radius: var(--radius-sm);
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .tab-btn:hover {
+      background: var(--bg-subtle);
+      color: var(--text-primary);
+    }
+
+    .tab-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent-border);
+    }
+
+    .tab-count {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--bg-subtle);
+      color: var(--text-muted);
+    }
+
+    .tab-btn.active .tab-count {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    /* ==========================================================================
+       3. 메인 컨테이너 및 탭 패널
+       ========================================================================== */
+    .main-container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 28px 16px 64px;
+    }
+
+    .tab-panel {
+      display: none;
+      animation: fadeIn 0.22s ease;
+    }
+
+    .tab-panel.active {
+      display: block;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ==========================================================================
+       4. 탭 1: 개념 요약 스타일
+       ========================================================================== */
+    .toc-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 22px;
+      padding: 14px 16px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .toc-label {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      margin-right: 4px;
+    }
+
+    .toc-link {
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      text-decoration: none;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: var(--bg-subtle);
+      transition: all 0.15s ease;
+    }
+
+    .toc-link:hover {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .concept-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-lg);
+      padding: 28px;
+      margin-bottom: 24px;
+      box-shadow: var(--shadow-sm);
+      scroll-margin-top: 84px;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 18px;
+      padding-bottom: 14px;
+      border-bottom: 2px solid var(--bg-subtle);
+    }
+
+    .section-num {
+      flex-shrink: 0;
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 0.95rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 2px;
+    }
+
+    .section-title {
+      font-size: 1.3rem;
+      font-weight: 800;
+      color: var(--text-primary);
+      line-height: 1.35;
+    }
+
+    .section-subtitle {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .sub-heading {
+      font-size: 1.02rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      margin: 20px 0 10px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sub-heading::before {
+      content: "";
+      display: inline-block;
+      width: 4px;
+      height: 16px;
+      border-radius: 2px;
+      background: var(--accent);
+    }
+
+    .concept-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .concept-list li {
+      position: relative;
+      padding-left: 18px;
+      color: var(--text-secondary);
+      font-size: 0.95rem;
+    }
+
+    .concept-list li::before {
+      content: "•";
+      position: absolute;
+      left: 4px;
+      color: var(--accent);
+      font-weight: 900;
+    }
+
+    .concept-list strong {
+      color: var(--text-primary);
+    }
+
+    /* 4가지 특성 그리드 */
+    .prop-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      margin: 14px 0 18px;
+    }
+
+    .prop-item {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-sm);
+      padding: 14px 16px;
+    }
+
+    .prop-item-title {
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+
+    .prop-item-desc {
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+      line-height: 1.55;
+    }
+
+    /* [예시] 박스 & [함정 포인트] 박스 */
+    .callout-box {
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+      margin-top: 18px;
+      border-left: 4px solid;
+    }
+
+    .callout-example {
+      background: var(--example-bg);
+      border-left-color: var(--example-border);
+      border-top: 1px solid #dbeafe;
+      border-right: 1px solid #dbeafe;
+      border-bottom: 1px solid #dbeafe;
+    }
+
+    .callout-trap {
+      background: var(--trap-bg);
+      border-left-color: var(--trap-border);
+      border-top: 1px solid #fed7aa;
+      border-right: 1px solid #fed7aa;
+      border-bottom: 1px solid #fed7aa;
+    }
+
+    .callout-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 0.95rem;
+      margin-bottom: 10px;
+    }
+
+    .callout-example .callout-header {
+      color: var(--example-title);
+    }
+
+    .callout-trap .callout-header {
+      color: var(--trap-title);
+    }
+
+    .callout-body {
+      font-size: 0.92rem;
+      color: var(--text-secondary);
+      line-height: 1.65;
+    }
+
+    .callout-body p + p {
+      margin-top: 8px;
+    }
+
+    .compare-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      margin-top: 10px;
+    }
+
+    .compare-col {
+      background: #ffffff;
+      border: 1px solid #dbeafe;
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      font-size: 0.88rem;
+    }
+
+    .compare-col-title {
+      font-weight: 700;
+      font-size: 0.85rem;
+      margin-bottom: 6px;
+      color: var(--text-primary);
+    }
+
+    .highlight-cot {
+      background: #dcfce7;
+      color: #166534;
+      padding: 1px 4px;
+      border-radius: 4px;
+      font-weight: 600;
+    }
+
+    .tag-ok {
+      display: inline-block;
+      font-size: 0.76rem;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--correct-bg);
+      color: var(--correct-text);
+      border: 1px solid #a7f3d0;
+    }
+
+    .tag-no {
+      display: inline-block;
+      font-size: 0.76rem;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--wrong-bg);
+      color: var(--wrong-text);
+      border: 1px solid #fecaca;
+    }
+
+    /* 데이터 표 */
+    .table-wrap {
+      overflow-x: auto;
+      margin: 14px 0 18px;
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-sm);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+      min-width: 520px;
+    }
+
+    thead {
+      background: var(--bg-subtle);
+    }
+
+    th, td {
+      padding: 11px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    th {
+      font-weight: 700;
+      color: var(--text-primary);
+      white-space: nowrap;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    tbody tr.row-highlight {
+      background: var(--accent-soft);
+      font-weight: 600;
+    }
+
+    .num-cell {
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+    }
+
+    .gain-badge {
+      display: inline-block;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--correct-text);
+      background: var(--correct-bg);
+      padding: 1px 6px;
+      border-radius: 6px;
+      margin-left: 4px;
+    }
+
+    /* 오류 분석 요약 바 */
+    .error-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin: 12px 0 16px;
+    }
+
+    .error-bar-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.88rem;
+    }
+
+    .error-bar-label {
+      width: 190px;
+      flex-shrink: 0;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .error-bar-track {
+      flex: 1;
+      height: 12px;
+      background: var(--bg-subtle);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .error-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+    }
+
+    .error-bar-val {
+      width: 48px;
+      text-align: right;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+    }
+
+    /* ==========================================================================
+       5. 탭 2: O/X 퀴즈 스타일
+       ========================================================================== */
+    .quiz-dashboard {
+      background: var(--bg-card);
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-lg);
+      padding: 20px 24px;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .dash-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+
+    .dash-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+
+    .stat-box {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .stat-label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .stat-value {
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stat-value.accent { color: var(--accent); }
+    .stat-value.correct { color: var(--correct-border); }
+    .stat-value.wrong { color: var(--wrong-border); }
+
+    .dash-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 10px 16px;
+      border-radius: var(--radius-sm);
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.16s ease;
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .btn-warning {
+      background: #fff7ed;
+      color: #c2410c;
+      border-color: #fdba74;
+    }
+
+    .btn-warning:hover:not(:disabled) {
+      background: #ffedd5;
+    }
+
+    .btn-secondary {
+      background: var(--bg-subtle);
+      color: var(--text-secondary);
+      border-color: var(--border-medium);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: #e2e8f0;
+      color: var(--text-primary);
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 10px;
+      background: var(--bg-subtle);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent) 0%, #6366f1 100%);
+      border-radius: 999px;
+      transition: width 0.3s ease;
+    }
+
+    .mode-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 12px 16px;
+      margin-bottom: 18px;
+      background: #fff7ed;
+      border: 1px solid #fdba74;
+      border-radius: var(--radius-md);
+      color: #9a3412;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+
+    .mode-banner.show {
+      display: flex;
+    }
+
+    .ox-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-lg);
+      padding: 22px 24px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow-sm);
+      transition: border-color 0.2s ease;
+    }
+
+    .ox-card.is-correct {
+      border-color: var(--correct-border);
+    }
+
+    .ox-card.is-wrong {
+      border-color: var(--wrong-border);
+    }
+
+    .q-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .q-badge {
+      font-size: 0.8rem;
+      font-weight: 800;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+
+    .q-status {
+      font-size: 0.82rem;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+
+    .q-status.correct {
+      background: var(--correct-bg);
+      color: var(--correct-text);
+    }
+
+    .q-status.wrong {
+      background: var(--wrong-bg);
+      color: var(--wrong-text);
+    }
+
+    .q-text {
+      font-size: 1.02rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-bottom: 16px;
+      line-height: 1.6;
+    }
+
+    .ox-btn-group {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+
+    .ox-choice-btn {
+      padding: 14px 16px;
+      border-radius: var(--radius-md);
+      border: 2px solid var(--border-light);
+      background: var(--bg-page);
+      font-size: 1.05rem;
+      font-weight: 800;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: all 0.16s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .ox-choice-btn:hover:not(:disabled) {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .ox-choice-btn:disabled {
+      cursor: default;
+    }
+
+    .ox-choice-btn.selected-correct {
+      background: var(--correct-bg);
+      border-color: var(--correct-border);
+      color: var(--correct-text);
+    }
+
+    .ox-choice-btn.selected-wrong {
+      background: var(--wrong-bg);
+      border-color: var(--wrong-border);
+      color: var(--wrong-text);
+    }
+
+    .ox-choice-btn.reveal-correct {
+      border-color: var(--correct-border);
+      border-style: dashed;
+      color: var(--correct-text);
+      background: #f0fdf4;
+    }
+
+    .explanation-box {
+      display: none;
+      margin-top: 16px;
+      padding: 14px 16px;
+      border-radius: var(--radius-sm);
+      font-size: 0.9rem;
+      line-height: 1.6;
+    }
+
+    .explanation-box.show {
+      display: block;
+    }
+
+    .explanation-box.correct {
+      background: var(--correct-bg);
+      color: var(--correct-text);
+      border: 1px solid #a7f3d0;
+    }
+
+    .explanation-box.wrong {
+      background: var(--wrong-bg);
+      color: var(--wrong-text);
+      border: 1px solid #fecaca;
+    }
+
+    .explanation-title {
+      font-weight: 800;
+      margin-bottom: 4px;
+    }
+
+    /* ==========================================================================
+       6. 탭 3: 객관식 퀴즈 스타일
+       ========================================================================== */
+    .mcq-result-banner {
+      display: none;
+      background: var(--bg-card);
+      border: 2px solid var(--accent);
+      border-radius: var(--radius-lg);
+      padding: 22px 24px;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow-md);
+    }
+
+    .mcq-result-banner.show {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .mcq-score-main {
+      font-size: 1.45rem;
+      font-weight: 800;
+      color: var(--accent);
+    }
+
+    .mcq-score-sub {
+      font-size: 0.92rem;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    .mcq-alert {
+      display: none;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      border-radius: var(--radius-sm);
+      background: var(--wrong-bg);
+      border: 1px solid #fecaca;
+      color: var(--wrong-text);
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+
+    .mcq-alert.show {
+      display: block;
+    }
+
+    .mcq-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      margin-bottom: 18px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .mcq-card.is-correct {
+      border-color: var(--correct-border);
+    }
+
+    .mcq-card.is-wrong {
+      border-color: var(--wrong-border);
+    }
+
+    .mcq-options {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .mcq-option {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 13px 16px;
+      border: 1.5px solid var(--border-light);
+      border-radius: var(--radius-sm);
+      background: var(--bg-page);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      font-size: 0.94rem;
+      color: var(--text-secondary);
+    }
+
+    .mcq-option:hover:not(.locked) {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .mcq-option.selected {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .mcq-option.locked {
+      cursor: default;
+    }
+
+    .mcq-option.opt-correct {
+      border-color: var(--correct-border);
+      background: var(--correct-bg);
+      color: var(--correct-text);
+      font-weight: 700;
+    }
+
+    .mcq-option.opt-wrong {
+      border-color: var(--wrong-border);
+      background: var(--wrong-bg);
+      color: var(--wrong-text);
+      font-weight: 700;
+    }
+
+    .mcq-option input[type="radio"] {
+      margin-top: 4px;
+      accent-color: var(--accent);
+      transform: scale(1.15);
+      flex-shrink: 0;
+    }
+
+    .mcq-submit-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-top: 24px;
+    }
+
+    .mcq-submit-bar .btn {
+      padding: 13px 28px;
+      font-size: 1rem;
+    }
+
+    /* 푸터 */
+    .note-footer {
+      text-align: center;
+      padding: 24px 16px 40px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      border-top: 1px solid var(--border-light);
+      margin-top: 24px;
+    }
+
+    /* ==========================================================================
+       7. 반응형 미디어 쿼리 (모바일 최적화)
+       ========================================================================== */
+    @media (max-width: 720px) {
+      .paper-header {
+        padding: 24px 16px 22px;
+      }
+
+      .paper-title {
+        font-size: 1.35rem;
+      }
+
+      .tab-nav {
+        padding: 8px 10px;
+        gap: 4px;
+      }
+
+      .tab-btn {
+        font-size: 0.84rem;
+        padding: 10px 8px;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .concept-card {
+        padding: 20px 16px;
+      }
+
+      .prop-grid,
+      .compare-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .error-bar-row {
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+
+      .error-bar-label {
+        width: 100%;
+      }
+
+      .ox-card,
+      .mcq-card {
+        padding: 18px 16px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 상단 논문 헤더 -->
+  <header class="paper-header">
+    <div class="header-inner">
+      <div class="venue-badges">
+        <span class="badge badge-venue">NeurIPS 2022</span>
+        <span class="badge badge-org">Google Research, Brain Team</span>
+        <span class="badge badge-org">arXiv:2201.11903v6</span>
+      </div>
+      <h1 class="paper-title">Chain-of-Thought Prompting Elicits Reasoning in Large Language Models</h1>
+      <p class="paper-authors">
+        <strong>저자:</strong> Jason Wei 외 8인 (Jason Wei, Xuezhi Wang, Dale Schuurmans, Maarten Bosma, Brian Ichter, Fei Xia, Ed H. Chi, Quoc V. Le, Denny Zhou)
+      </p>
+    </div>
+  </header>
+
+  <!-- 상단 고정형 탭 네비게이션 -->
+  <nav class="tab-nav-wrapper" aria-label="학습 노트 탭 메뉴">
+    <div class="tab-nav" role="tablist">
+      <button class="tab-btn active" role="tab" aria-selected="true" data-tab="summary" id="tab-btn-summary">
+        <span>① 개념 요약</span>
+        <span class="tab-count">4개 영역</span>
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="ox" id="tab-btn-ox">
+        <span>② O/X 퀴즈</span>
+        <span class="tab-count">8문항</span>
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="mcq" id="tab-btn-mcq">
+        <span>③ 객관식 퀴즈</span>
+        <span class="tab-count">5문항</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- 메인 콘텐츠 -->
+  <main class="main-container">
+
+    <!-- ====================================================================
+         탭 1: ① 개념 요약
+         ==================================================================== -->
+    <section class="tab-panel active" id="panel-summary" role="tabpanel" aria-labelledby="tab-btn-summary">
+
+      <!-- 빠른 이동 목차 -->
+      <div class="toc-bar">
+        <span class="toc-label">빠른 이동</span>
+        <a href="#sec-1" class="toc-link">1. 정의와 핵심 원리</a>
+        <a href="#sec-2" class="toc-link">2. 창발적 능력과 3대 영역 실험</a>
+        <a href="#sec-3" class="toc-link">3. 절제 연구(Ablation)</a>
+        <a href="#sec-4" class="toc-link">4. 강건성·오류 분석·한계</a>
+      </div>
+
+      <!-- 섹션 1 -->
+      <article class="concept-card" id="sec-1">
+        <div class="section-header">
+          <div class="section-num">1</div>
+          <div>
+            <h2 class="section-title">Chain-of-Thought(CoT) 프롬프팅의 정의와 핵심 원리</h2>
+            <p class="section-subtitle">Section 1 ~ 2 · Introduction &amp; Chain-of-Thought Prompting</p>
+          </div>
+        </div>
+
+        <ul class="concept-list">
+          <li><strong>정의:</strong> 최종 답에 도달하기까지의 일련의 중간 자연어 추론 단계(<em>intermediate natural language reasoning steps</em>)인 <strong>Chain of Thought</strong>를 모델이 스스로 생성하도록 유도하는 프롬프팅 기법입니다.</li>
+          <li><strong>프롬프트 구조:</strong> 기존 Standard Few-shot Prompting의 <code>(input, output)</code> 쌍 대신, <strong><code>(input, chain of thought, output)</code> 삼중쌍(triples)</strong> 예시를 소수(few-shot) 제공합니다.</li>
+          <li><strong>핵심 특징:</strong> 별도의 파인튜닝(finetuning)이나 그래디언트 업데이트 없이, 기존 사전학습된(<em>off-the-shelf</em>) 대형 언어 모델에 프롬프팅만으로 복합 추론 능력을 이끌어냅니다. 단일 모델 체크포인트로 다양한 태스크를 수행할 수 있습니다.</li>
+        </ul>
+
+        <h3 class="sub-heading">CoT 프롬프팅의 4가지 주요 특성 (Section 2)</h3>
+        <div class="prop-grid">
+          <div class="prop-item">
+            <div class="prop-item-title">① 다단계 문제 분해 및 연산 할당</div>
+            <div class="prop-item-desc">복잡한 다단계 문제를 중간 단계로 분해하여, 더 많은 추론 단계가 필요한 문제에 추가 연산(토큰)을 할당할 수 있습니다.</div>
+          </div>
+          <div class="prop-item">
+            <div class="prop-item-title">② 해석 가능한 창(Interpretable Window)</div>
+            <div class="prop-item-desc">모델이 어떤 경로로 답에 도달했는지 들여다볼 수 있어 추론 오류 지점을 디버깅할 기회를 제공합니다.</div>
+          </div>
+          <div class="prop-item">
+            <div class="prop-item-title">③ 광범위한 태스크 적용성</div>
+            <div class="prop-item-desc">산술·상식·기호 추론 등 인간이 언어로 해결할 수 있는 거의 모든 태스크에 원칙적으로 적용 가능합니다.</div>
+          </div>
+          <div class="prop-item">
+            <div class="prop-item-title">④ 손쉬운 유도(Easy Elicitation)</div>
+            <div class="prop-item-desc">충분히 큰 기존 언어 모델의 퓨샷 예시에 CoT 시퀀스를 포함시키는 것만으로 쉽게 추론 능력을 유도할 수 있습니다.</div>
+          </div>
+        </div>
+
+        <div class="callout-box callout-example">
+          <div class="callout-header">💡 [예시] Figure 1 — 산술 추론 비교 (Standard vs. CoT)</div>
+          <div class="callout-body">
+            <p><strong>퓨샷 예시 질문:</strong> "Roger has 5 tennis balls. He buys 2 more cans of tennis balls. Each can has 3 tennis balls. How many tennis balls does he have now?"</p>
+            <div class="compare-grid">
+              <div class="compare-col">
+                <div class="compare-col-title">Standard Prompting 예시 답안</div>
+                A: The answer is 11.
+              </div>
+              <div class="compare-col">
+                <div class="compare-col-title">Chain-of-Thought 예시 답안</div>
+                A: <span class="highlight-cot">Roger started with 5 balls. 2 cans of 3 tennis balls each is 6 tennis balls. 5 + 6 = 11.</span> The answer is 11.
+              </div>
+            </div>
+            <p style="margin-top: 12px;"><strong>테스트 문제:</strong> "The cafeteria had 23 apples. If they used 20 to make lunch and bought 6 more, how many apples do they have?"</p>
+            <div class="compare-grid">
+              <div class="compare-col">
+                <div class="compare-col-title">Standard 모델 출력 <span class="tag-no">오답</span></div>
+                A: The answer is 27.
+              </div>
+              <div class="compare-col">
+                <div class="compare-col-title">CoT 모델 출력 <span class="tag-ok">정답</span></div>
+                A: <span class="highlight-cot">The cafeteria had 23 apples originally. They used 20 to make lunch. So they had 23 - 20 = 3. They bought 6 more apples, so they have 3 + 6 = 9.</span> The answer is 9.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout-box callout-trap">
+          <div class="callout-header">⚠️ [함정 포인트] CoT 프롬프팅은 추가 학습(파인튜닝)이 필요하다?</div>
+          <div class="callout-body">
+            <strong>거짓입니다!</strong> 이 논문에서는 <strong>어떠한 언어 모델도 파인튜닝하지 않았으며</strong>(Section 6, Appendix E.2), 사전학습된 단일 모델 체크포인트에 오직 퓨샷 프롬프팅 추론(inference)만 수행했습니다.
+          </div>
+        </div>
+      </article>
+
+      <!-- 섹션 2 -->
+      <article class="concept-card" id="sec-2">
+        <div class="section-header">
+          <div class="section-num">2</div>
+          <div>
+            <h2 class="section-title">모델 규모에 따른 창발적 능력과 3대 추론 영역 실험 결과</h2>
+            <p class="section-subtitle">Section 3 ~ 5 · Arithmetic, Commonsense, and Symbolic Reasoning</p>
+          </div>
+        </div>
+
+        <ul class="concept-list">
+          <li><strong>평가 모델 5종 (Greedy Decoding 사용):</strong> GPT-3 (350M, 1.3B, 6.7B, 175B), LaMDA (422M/420M, 2B, 8B, 68B, 137B), PaLM (8B, 62B, 540B), UL2 20B, Codex (<code>code-davinci-002</code>).</li>
+        </ul>
+
+        <h3 class="sub-heading">① 산술 추론 (Arithmetic Reasoning — GSM8K, SVAMP, ASDiv, AQuA, MAWPS)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>모델 / 기법 (GSM8K 벤치마크)</th>
+                <th>Standard</th>
+                <th>CoT 프롬프팅</th>
+                <th>+ 외부 계산기 (ext. calc)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Finetuned GPT-3 175B (단독, Fig. 2)</td>
+                <td colspan="3" class="num-cell">33% (파인튜닝 기준)</td>
+              </tr>
+              <tr>
+                <td>Prior best (Finetuned GPT-3 175B + Verifier, Cobbe et al., 2021)</td>
+                <td colspan="3" class="num-cell">55% (기존 파인튜닝 최고 성능)</td>
+              </tr>
+              <tr>
+                <td>LaMDA 137B</td>
+                <td class="num-cell">6.5%</td>
+                <td class="num-cell">14.3% <span class="gain-badge">+7.8%p</span></td>
+                <td class="num-cell">17.8%</td>
+              </tr>
+              <tr>
+                <td>GPT-3 175B (<code>text-davinci-002</code>)</td>
+                <td class="num-cell">15.6%</td>
+                <td class="num-cell">46.9% <span class="gain-badge">+31.3%p</span></td>
+                <td class="num-cell">49.6%</td>
+              </tr>
+              <tr class="row-highlight">
+                <td>PaLM 540B (단 8개 CoT 예시)</td>
+                <td class="num-cell">17.9% (Fig.2: 18%)</td>
+                <td class="num-cell">56.9% (Fig.2: 57%) <span class="gain-badge">+39.0%p</span></td>
+                <td class="num-cell">58.6%</td>
+              </tr>
+              <tr class="row-highlight">
+                <td>Codex (<code>code-davinci-002</code>)</td>
+                <td class="num-cell">19.7%</td>
+                <td class="num-cell">63.1% <span class="gain-badge">+43.4%p</span></td>
+                <td class="num-cell">65.4%</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <ul class="concept-list">
+          <li><strong>복잡한 문제일수록 큰 효과:</strong> PaLM 540B + CoT는 GSM8K, SVAMP, MAWPS에서 기존 파인튜닝 SOTA를 돌파했습니다. 반면 1단계 연산만 필요한 가장 쉬운 MAWPS 하위 데이터셋(<strong>SingleOp</strong>)에서는 향상 폭이 매우 작거나 음수였습니다 (예: PaLM 540B 94.1% → 94.1%, LaMDA 137B 76.2% → 73.2%, Codex 93.1% → 91.8%).</li>
+          <li><strong>외부 Python 계산기 결합:</strong> 생성된 CoT의 수식에 Python <code>eval</code> 계산기를 적용하면 대부분의 산술 벤치마크 성능이 추가로 상승합니다.</li>
+        </ul>
+
+        <h3 class="sub-heading">② 상식 추론 (Commonsense — CSQA, StrategyQA, Date, Sports, SayCan)</h3>
+        <ul class="concept-list">
+          <li><strong>Sports Understanding:</strong> PaLM 540B + CoT는 <strong>95.4%</strong>를 기록하여 비전문가 스포츠 팬(인간 기준 <strong>84%</strong>)과 Standard 프롬프팅(<strong>80.5%</strong>)을 크게 상회했습니다.</li>
+          <li><strong>StrategyQA:</strong> PaLM 540B + CoT는 기존 SOTA(<strong>69.4%</strong>)를 능가했습니다 (본문 기준 75.6%, Table 4 기준 77.8%).</li>
+          <li><strong>CSQA:</strong> 성능 향상 폭이 미미했습니다 (PaLM 540B: Standard <strong>78.1%</strong> → CoT <strong>79.9%</strong>).</li>
+        </ul>
+
+        <h3 class="sub-heading">③ 기호 추론 (Symbolic — Last Letter Concatenation, Coin Flip)</h3>
+        <ul class="concept-list">
+          <li><strong>길이 일반화(Length Generalization):</strong> 2단계 예시(In-domain)만 제공한 뒤 3·4단계 입력(OOD, Out-of-Domain)을 풀게 했을 때, Standard 프롬프팅은 실패하지만 CoT는 강력한 OOD 일반화 성능을 보였습니다.</li>
+          <li><strong>PaLM 540B OOD(4단계) 결과 (Table 5):</strong> Last Letter Concatenation(4단어 OOD) <strong>Standard 0.0% → CoT 63.0%</strong>, Coin Flip(4회 OOD) <strong>Standard 54.8% → CoT 90.2%</strong>.</li>
+        </ul>
+
+        <div class="callout-box callout-example">
+          <div class="callout-header">💡 [예시] Figure 3 — 기호 추론(Symbolic Reasoning) CoT 작동 방식</div>
+          <div class="callout-body">
+            <p><strong>1) Last Letter Concatenation:</strong> "Lady Gaga"의 각 단어 마지막 글자를 이어 붙이기 → <span class="highlight-cot">"Lady"의 마지막 글자는 "y", "Gaga"의 마지막 글자는 "a", 결합하면 "ya"</span> → 답: <strong>ya</strong>.</p>
+            <p><strong>2) Coin Flip (상태 추적):</strong> 동전이 앞면(heads up)일 때 Maybelle이 뒤집고 Shalonda는 뒤집지 않으면 여전히 앞면인가? → <span class="highlight-cot">Maybelle만 뒤집어 총 1회(홀수) 뒤집힘. 앞면에서 홀수 번 뒤집으면 뒷면(tails up)</span> → 답: <strong>no</strong>.</p>
+          </div>
+        </div>
+
+        <div class="callout-box callout-trap">
+          <div class="callout-header">⚠️ [함정 포인트] 소형 모델에서도 CoT를 쓰면 성능이 오른다?</div>
+          <div class="callout-body">
+            <strong>거짓입니다!</strong> CoT 추론은 약 <strong>100B 파라미터 규모 이상</strong>에서 뚜렷하게 나타나는 <strong>창발적 능력(emergent ability)</strong>입니다. 10B 미만 소형 모델에서는 유창하지만 논리적으로 틀린(<em>fluent but illogical</em>) 추론을 생성하여 오히려 Standard 프롬프팅보다 성능이 하락합니다.
+          </div>
+        </div>
+      </article>
+
+      <!-- 섹션 3 -->
+      <article class="concept-card" id="sec-3">
+        <div class="section-header">
+          <div class="section-num">3</div>
+          <div>
+            <h2 class="section-title">절제 연구(Ablation Study) — 왜 CoT가 작동하는가?</h2>
+            <p class="section-subtitle">Section 3.3, Table 6 &amp; Appendix A.4 · LaMDA 137B GSM8K 기준 비교</p>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>프롬프팅 변형 (LaMDA 137B)</th>
+                <th>GSM8K 정확도</th>
+                <th>핵심 해석</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Standard prompting (베이스라인)</td>
+                <td class="num-cell">6.5% (±0.4)</td>
+                <td>중간 단계 없이 정답만 바로 출력</td>
+              </tr>
+              <tr class="row-highlight">
+                <td>Chain-of-thought prompting</td>
+                <td class="num-cell">14.3% (±0.4)</td>
+                <td>정답 도출 전 자연어 중간 추론 단계 생성 → 대폭 향상</td>
+              </tr>
+              <tr>
+                <td><strong>Equation only</strong> (수식만 출력)</td>
+                <td class="num-cell">5.4% (±0.2)</td>
+                <td>GSM8K처럼 의미가 복잡한 문제는 자연어 단계 없이 곧바로 수식 번역 불가 (단, 1~2단계의 단순한 SVAMP·ASDiv·MAWPS에서는 일부 향상)</td>
+              </tr>
+              <tr>
+                <td><strong>Variable compute only</strong> (수식 글자 수만큼 <code>...</code>만 출력)</td>
+                <td class="num-cell">6.4% (±0.3)</td>
+                <td>베이스라인과 동일 → 단순 중간 토큰(연산량) 증가가 아니라 <strong>자연어 중간 단계 표현</strong>이 핵심임을 입증</td>
+              </tr>
+              <tr>
+                <td><strong>Reasoning after answer</strong> (정답 후 CoT 출력)</td>
+                <td class="num-cell">6.1% (±0.4)</td>
+                <td>베이스라인과 동일 → 사전학습 지식 활성화가 아니라 <strong>정답 이전의 순차적 추론</strong>이 핵심임을 입증</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout-box callout-example">
+          <div class="callout-header">💡 [예시] Appendix A.4 — Equation only가 실패하고 CoT가 성공한 사례 (LaMDA 137B)</div>
+          <div class="callout-body">
+            <p><strong>문제:</strong> Mike가 40분간 탁구를 치며 처음 20분에 4점, 다음 20분에 25% 더 득점했을 때 총점은?</p>
+            <p><strong>Equation only <span class="tag-no">오답</span>:</strong> <code>(4 + 20 * 0.25) = 6</code> → 시간(20분)과 점수(4점)의 의미를 혼동해 오답 6 도출.</p>
+            <p><strong>Chain of Thought <span class="tag-ok">정답</span>:</strong> <span class="highlight-cot">처음 20분에 4점, 다음 20분에 25% 더 득점하므로 4 × 1.25 = 5점. 총점은 4 + 5 = 9점</span> → 정답 9.</p>
+          </div>
+        </div>
+
+        <div class="callout-box callout-trap">
+          <div class="callout-header">⚠️ [함정 포인트] 연산 토큰만 늘리거나 정답 뒤에 설명을 붙여도 효과가 비슷하다?</div>
+          <div class="callout-body">
+            <p>• <strong>"중간 토큰 수(연산량)만 늘려 주면 CoT와 같은 효과를 낸다?"</strong> → <strong>거짓!</strong> Variable compute only(<code>...</code>) 실험은 6.4%로 베이스라인(6.5%)과 차이가 없었습니다.</p>
+            <p>• <strong>"정답을 먼저 말하고 이유를 뒤에 설명하게 해도 성능이 비슷하다?"</strong> → <strong>거짓!</strong> Reasoning after answer 역시 6.1%로 베이스라인 수준에 머물렀습니다.</p>
+          </div>
+        </div>
+      </article>
+
+      <!-- 섹션 4 -->
+      <article class="concept-card" id="sec-4">
+        <div class="section-header">
+          <div class="section-num">4</div>
+          <div>
+            <h2 class="section-title">강건성(Robustness), 오류 분석(Error Analysis) 및 한계점</h2>
+            <p class="section-subtitle">Section 3.2, 3.4, 6 &amp; Appendix A.1~A.3, D.1~D.2</p>
+          </div>
+        </div>
+
+        <h3 class="sub-heading">① 강건성 (Robustness)</h3>
+        <ul class="concept-list">
+          <li>서로 다른 작성자(<strong>Annotator A, B, C</strong>), 의도적으로 간결한 스타일(<strong>concise style</strong>), GSM8K 훈련셋에서 무작위 추출한 예시, 예시 순서 및 개수 변화에도 일관되게 Standard 프롬프팅을 큰 폭으로 상회했습니다.</li>
+          <li>단, <strong>Coin Flip</strong>처럼 작성자에 따른 편차(Annotator A <strong>99.6%</strong> vs. Annotator C <strong>71.4%</strong>)나 예시 순서 편차가 큰 경우도 존재하므로 <strong>프롬프트 엔지니어링은 여전히 중요</strong>합니다.</li>
+        </ul>
+
+        <h3 class="sub-heading">② 오류 분석 (LaMDA 137B GSM8K 오답 50개 &amp; PaLM 62B → 540B 스케일링)</h3>
+        <div class="error-bars">
+          <div class="error-bar-row">
+            <div class="error-bar-label">의미 이해 / 일관성 중대 오류</div>
+            <div class="error-bar-track"><div class="error-bar-fill" style="width: 54%; background: #ef4444;"></div></div>
+            <div class="error-bar-val">54%</div>
+          </div>
+          <div class="error-bar-row">
+            <div class="error-bar-label">1단계 누락 (One step missing)</div>
+            <div class="error-bar-track"><div class="error-bar-fill" style="width: 22%; background: #f59e0b;"></div></div>
+            <div class="error-bar-val">22%</div>
+          </div>
+          <div class="error-bar-row">
+            <div class="error-bar-label">기호 매핑 오류 (Symbol mapping)</div>
+            <div class="error-bar-track"><div class="error-bar-fill" style="width: 16%; background: #6366f1;"></div></div>
+            <div class="error-bar-val">16%</div>
+          </div>
+          <div class="error-bar-row">
+            <div class="error-bar-label">계산기 오류만 (Calculator only)</div>
+            <div class="error-bar-track"><div class="error-bar-fill" style="width: 8%; background: #3b82f6;"></div></div>
+            <div class="error-bar-val">8%</div>
+          </div>
+        </div>
+        <ul class="concept-list">
+          <li><strong>사소한 오류 비중 46%:</strong> LaMDA 137B 오답 50개 중 <strong>46%</strong>(8% + 16% + 22%)는 사소한 오류 하나만 고치면 정답이 되는 사례였습니다.</li>
+          <li><strong>규모 확장 효과 (PaLM 62B 오답 45개 분석, Appendix A.1):</strong> PaLM 540B로 확장 시 <strong>의미 이해 오류 20개 중 6개</strong>, <strong>1단계 누락 18개 중 12개</strong>, <strong>기타 오류(환각·반복·기호 매핑) 7개 중 4개</strong>가 해결되었습니다.</li>
+        </ul>
+
+        <h3 class="sub-heading">③ CoT가 가장 효과적인 3가지 조건 (Appendix A.3) &amp; 한계점 (Section 6)</h3>
+        <ul class="concept-list">
+          <li><strong>가장 효과적인 3가지 조건:</strong> ① 다단계 추론이 필요한 어려운(<em>challenging</em>) 과제, ② 대형 언어 모델 사용, ③ 기존 Standard 프롬프팅의 스케일링 곡선이 비교적 완만(<em>flat</em>)할 때.</li>
+          <li><strong>한계점 4가지:</strong> ① 사람의 사고 과정을 모방하지만 신경망이 진정으로 '추론'하는지는 열린 질문(<em>open question</em>), ② 파인튜닝용 대량 CoT 주석 구축은 고비용, ③ 추론 경로의 사실성·논리성이 보장되지 않음, ④ 대형 모델에서만 창발해 실제 서비스 서빙 비용이 높음.</li>
+        </ul>
+
+        <div class="callout-box callout-trap">
+          <div class="callout-header">⚠️ [함정 포인트] 최종 답이 맞았다면 CoT 추론 과정도 100% 논리적으로 완벽하다?</div>
+          <div class="callout-body">
+            <strong>거짓입니다!</strong> 자유 서술형인 GSM8K에서는 정답 50개 중 대부분(Appendix D.1 기준 49개 논리·수학 정확, 1개 우연한 정답)이 올바른 추론을 거쳤으나, 논문은 특히 <strong>이진 분류나 객관식(상식 추론 등)</strong> 문제에서는 잘못된 추론 경로를 거쳐 <strong>우연히 정답에 도달할 가능성이 훨씬 높다</strong>고 명시했습니다.
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- ====================================================================
+         탭 2: ② O/X 퀴즈
+         ==================================================================== -->
+    <section class="tab-panel" id="panel-ox" role="tabpanel" aria-labelledby="tab-btn-ox">
+      <!-- 상단 대시보드 -->
+      <div class="quiz-dashboard">
+        <div class="dash-top">
+          <div class="dash-stats">
+            <div class="stat-box">
+              <span class="stat-label">진행 현황</span>
+              <span class="stat-value" id="ox-progress-text">0 / 8</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">현재 정답률</span>
+              <span class="stat-value accent" id="ox-accuracy-text">0%</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">정답 / 오답</span>
+              <span class="stat-value">
+                <span class="correct" id="ox-correct-count">0</span> /
+                <span class="wrong" id="ox-wrong-count">0</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="dash-actions">
+            <button type="button" class="btn btn-warning" id="btn-ox-retry-wrong" disabled>
+              🔄 틀린 문제만 다시 풀기
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-ox-reset">
+              ↺ 전체 초기화
+            </button>
+          </div>
+        </div>
+        <div class="progress-track" aria-label="O/X 퀴즈 진행률">
+          <div class="progress-fill" id="ox-progress-bar"></div>
+        </div>
+      </div>
+
+      <!-- 오답 재도전 모드 배너 -->
+      <div class="mode-banner" id="ox-retry-banner">
+        <span id="ox-retry-banner-text">오답 재도전 모드: 틀렸던 문항만 모아 다시 풀고 있습니다.</span>
+        <button type="button" class="btn btn-secondary" id="btn-ox-show-all" style="padding: 6px 12px; font-size: 0.82rem;">
+          전체 문항 보기
+        </button>
+      </div>
+
+      <!-- O/X 문항 컨테이너 (JS로 렌더링) -->
+      <div id="ox-quiz-list"></div>
+    </section>
+
+    <!-- ====================================================================
+         탭 3: ③ 객관식 퀴즈
+         ==================================================================== -->
+    <section class="tab-panel" id="panel-mcq" role="tabpanel" aria-labelledby="tab-btn-mcq">
+      <!-- 채점 결과 배너 -->
+      <div class="mcq-result-banner" id="mcq-result-banner">
+        <div>
+          <div class="mcq-score-main" id="mcq-score-main">총점: 0 / 5점 (정답률 0%)</div>
+          <div class="mcq-score-sub" id="mcq-score-sub">각 문항의 정답 표시와 상세 해설을 확인해 보세요.</div>
+        </div>
+        <button type="button" class="btn btn-secondary" id="btn-mcq-reset-top">↺ 다시 풀기</button>
+      </div>
+
+      <!-- 미응답 안내 배너 (alert 대신 인라인 표시) -->
+      <div class="mcq-alert" id="mcq-alert" role="alert"></div>
+
+      <!-- 객관식 문항 컨테이너 (JS로 렌더링) -->
+      <div id="mcq-quiz-list"></div>
+
+      <!-- 하단 제출/초기화 버튼 -->
+      <div class="mcq-submit-bar">
+        <button type="button" class="btn btn-primary" id="btn-mcq-submit">✅ 제출 및 채점하기</button>
+        <button type="button" class="btn btn-secondary" id="btn-mcq-reset">↺ 다시 풀기</button>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="note-footer">
+    본 학습 노트는 <strong>Chain-of-Thought Prompting Elicits Reasoning in Large Language Models</strong> (Jason Wei et al., NeurIPS 2022) 원문 데이터만을 기반으로 제작되었습니다.
+  </footer>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* ======================================================================
+         1. 탭 전환 로직
+         ====================================================================== */
+      const tabButtons = document.querySelectorAll('.tab-btn');
+      const tabPanels = document.querySelectorAll('.tab-panel');
+
+      tabButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const target = btn.getAttribute('data-tab');
+          tabButtons.forEach(function (b) {
+            const isActive = b === btn;
+            b.classList.toggle('active', isActive);
+            b.setAttribute('aria-selected', String(isActive));
+          });
+          tabPanels.forEach(function (panel) {
+            panel.classList.toggle('active', panel.id === 'panel-' + target);
+          });
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      });
+
+      /* ======================================================================
+         2. 탭 2: O/X 퀴즈 데이터 및 상태 관리 (총 8문항)
+         ====================================================================== */
+      const oxQuestions = [
+        {
+          id: 1,
+          statement: 'Chain-of-Thought(CoT) 프롬프팅은 사전학습된 대형 언어 모델의 가중치를 업데이트(파인튜닝)하지 않고, 퓨샷 예시에 중간 추론 단계를 추가하는 것만으로 추론 능력을 이끌어낸다.',
+          answer: 'O',
+          explanation: 'Section 1, Section 6, Appendix E.2에서 명시하듯, 논문 전체 실험에서 어떠한 모델도 파인튜닝하지 않고 사전학습된(off-the-shelf) 모델에 프롬프팅 추론만 수행했습니다.'
+        },
+        {
+          id: 2,
+          statement: 'Chain-of-Thought 프롬프팅은 파라미터 수에 관계없이 1B~8B 규모의 소형 모델에서도 Standard 프롬프팅보다 일관되게 높은 성능을 보인다.',
+          answer: 'X',
+          explanation: 'Section 3.2 및 Appendix A.1에 따르면 CoT는 약 100B 파라미터 규모 이상에서 나타나는 창발적 능력(emergent ability)입니다. 10B 미만 소형 모델에서는 유창하지만 비논리적인 추론을 생성해 오히려 Standard 프롬프팅보다 성능이 하락합니다.'
+        },
+        {
+          id: 3,
+          statement: 'PaLM 540B 모델에 단 8개의 CoT 예시만 제공했을 때, GSM8K 벤치마크에서 파인튜닝된 GPT-3 175B + Verifier(기존 최고 성능 55%)를 능가하는 성능(56.9%)을 기록했다.',
+          answer: 'O',
+          explanation: 'Abstract, Figure 2, Table 1에 제시된 핵심 결과입니다. PaLM 540B는 Standard 프롬프팅 17.9%(Fig.2 기준 18%)에서 CoT 프롬프팅 56.9%(Fig.2 기준 57%)로 +39.0%p 상승하며 기존 파인튜닝 SOTA(55%)를 넘어섰습니다.'
+        },
+        {
+          id: 4,
+          statement: '절제 연구(Ablation Study)에서 수식의 글자 수만큼 점("...")을 출력하게 한 "Variable compute only" 방식은 GSM8K에서 CoT 프롬프팅과 비슷한 수준의 성능 향상을 보였다.',
+          answer: 'X',
+          explanation: 'Section 3.3 및 Table 6에 따르면 Variable compute only는 LaMDA 137B GSM8K에서 6.4%로 Standard 프롬프팅(6.5%)과 거의 동일했습니다. 단순 중간 연산 토큰 증가가 아니라 자연어 중간 단계 표현이 핵심입니다.'
+        },
+        {
+          id: 5,
+          statement: '정답을 먼저 출력한 뒤 CoT 추론 과정을 나중에 출력하게 하는 "Reasoning after answer" 변형은 Standard 프롬프팅과 유사한 성능에 머물렀다.',
+          answer: 'O',
+          explanation: 'Section 3.3 및 Table 6에서 LaMDA 137B GSM8K 기준 6.1%로 Standard(6.5%)와 유사했습니다. 이는 CoT가 단순히 사전학습 지식을 활성화하는 것이 아니라 정답 도출 전 순차적 추론에 기여함을 보여줍니다.'
+        },
+        {
+          id: 6,
+          statement: 'MAWPS 벤치마크 중 1단계 연산만 필요한 가장 쉬운 하위 데이터셋(SingleOp)에서도 CoT 프롬프팅은 GSM8K만큼 극적인 성능 향상을 보였다.',
+          answer: 'X',
+          explanation: 'Section 3.2 및 Table 3에 따르면 SingleOp 같은 단순 1단계 문제에서는 이미 표준 프롬프팅 성능이 높아 CoT의 향상 폭이 매우 작거나 오히려 음수(예: PaLM 540B 94.1% → 94.1%, LaMDA 137B 76.2% → 73.2%, Codex 93.1% → 91.8%)였습니다.'
+        },
+        {
+          id: 7,
+          statement: '기호 추론(Symbolic Reasoning) 실험에서 2단계 예시만 제공했을 때, CoT 프롬프팅은 4단계 입력(OOD)에 대한 길이 일반화(length generalization) 성능을 크게 향상시켰다.',
+          answer: 'O',
+          explanation: 'Section 5, Figure 8, Table 5에 따르면 PaLM 540B 기준 4단어 Last Letter Concatenation(OOD)에서 Standard는 0.0%였으나 CoT는 63.0%를 달성했고, Coin Flip 4회(OOD)는 54.8%에서 90.2%로 크게 상승했습니다.'
+        },
+        {
+          id: 8,
+          statement: 'LaMDA 137B의 GSM8K 오답 50개를 분석한 결과, 사소한 오류(계산기 오류, 기호 매핑 오류, 1단계 누락)는 전체 오답의 10% 미만이었다.',
+          answer: 'X',
+          explanation: 'Section 3.2 및 Appendix D.2에 따르면 오답 50개 중 무려 46%(계산기 오류만 8%, 기호 매핑 오류 16%, 1단계 누락 22%)가 사소한 오류만 수정하면 정답이 될 수 있는 사례였고, 나머지 54%가 의미 이해 및 일관성 오류였습니다.'
+        }
+      ];
+
+      // O/X 상태: userAnswers[id] = 'O' | 'X'
+      const oxState = {
+        userAnswers: {},
+        retryMode: false,
+        retryIds: []
+      };
+
+      const oxListEl = document.getElementById('ox-quiz-list');
+      const oxProgressText = document.getElementById('ox-progress-text');
+      const oxAccuracyText = document.getElementById('ox-accuracy-text');
+      const oxCorrectCountEl = document.getElementById('ox-correct-count');
+      const oxWrongCountEl = document.getElementById('ox-wrong-count');
+      const oxProgressBar = document.getElementById('ox-progress-bar');
+      const btnOxRetryWrong = document.getElementById('btn-ox-retry-wrong');
+      const btnOxReset = document.getElementById('btn-ox-reset');
+      const oxRetryBanner = document.getElementById('ox-retry-banner');
+      const oxRetryBannerText = document.getElementById('ox-retry-banner-text');
+      const btnOxShowAll = document.getElementById('btn-ox-show-all');
+
+      function getVisibleOxQuestions() {
+        if (!oxState.retryMode) {
+          return oxQuestions;
+        }
+        return oxQuestions.filter(function (q) {
+          return oxState.retryIds.indexOf(q.id) !== -1;
+        });
+      }
+
+      function updateOxDashboard() {
+        const visible = getVisibleOxQuestions();
+        const total = visible.length;
+        let answered = 0;
+        let correct = 0;
+        let wrong = 0;
+
+        visible.forEach(function (q) {
+          const ans = oxState.userAnswers[q.id];
+          if (ans) {
+            answered++;
+            if (ans === q.answer) {
+              correct++;
+            } else {
+              wrong++;
+            }
+          }
+        });
+
+        const accuracy = answered > 0 ? Math.round((correct / answered) * 100) : 0;
+        const progressPct = total > 0 ? Math.round((answered / total) * 100) : 0;
+
+        oxProgressText.textContent = answered + ' / ' + total;
+        oxAccuracyText.textContent = accuracy + '%';
+        oxCorrectCountEl.textContent = String(correct);
+        oxWrongCountEl.textContent = String(wrong);
+        oxProgressBar.style.width = progressPct + '%';
+
+        // 전체 문항 중 현재 오답 개수 확인 (틀린 문제만 다시 풀기 버튼 활성화 기준)
+        const allWrongIds = oxQuestions
+          .filter(function (q) {
+            return oxState.userAnswers[q.id] && oxState.userAnswers[q.id] !== q.answer;
+          })
+          .map(function (q) { return q.id; });
+
+        btnOxRetryWrong.disabled = allWrongIds.length === 0;
+        if (allWrongIds.length > 0) {
+          btnOxRetryWrong.textContent = '🔄 틀린 문제만 다시 풀기 (' + allWrongIds.length + '문항)';
+        } else {
+          btnOxRetryWrong.textContent = '🔄 틀린 문제만 다시 풀기';
+        }
+
+        if (oxState.retryMode) {
+          oxRetryBanner.classList.add('show');
+          oxRetryBannerText.textContent = '오답 재도전 모드 (' + total + '문항): 틀렸던 문제만 모아 다시 풀고 있습니다.';
+        } else {
+          oxRetryBanner.classList.remove('show');
+        }
+      }
+
+      function renderOxQuiz() {
+        const visible = getVisibleOxQuestions();
+        oxListEl.innerHTML = '';
+
+        visible.forEach(function (q) {
+          const userAns = oxState.userAnswers[q.id];
+          const isAnswered = Boolean(userAns);
+          const isCorrect = isAnswered && userAns === q.answer;
+
+          const card = document.createElement('article');
+          card.className = 'ox-card' + (isAnswered ? (isCorrect ? ' is-correct' : ' is-wrong') : '');
+
+          const statusHtml = isAnswered
+            ? '<span class="q-status ' + (isCorrect ? 'correct' : 'wrong') + '">' + (isCorrect ? '✓ 정답' : '✕ 오답 (정답: ' + q.answer + ')') + '</span>'
+            : '';
+
+          let oBtnClass = 'ox-choice-btn';
+          let xBtnClass = 'ox-choice-btn';
+          if (isAnswered) {
+            if (userAns === 'O') {
+              oBtnClass += isCorrect ? ' selected-correct' : ' selected-wrong';
+              if (!isCorrect) xBtnClass += ' reveal-correct';
+            } else {
+              xBtnClass += isCorrect ? ' selected-correct' : ' selected-wrong';
+              if (!isCorrect) oBtnClass += ' reveal-correct';
+            }
+          }
+
+          card.innerHTML =
+            '<div class="q-meta">' +
+              '<span class="q-badge">O/X 문항 ' + q.id + '</span>' +
+              statusHtml +
+            '</div>' +
+            '<p class="q-text">' + q.statement + '</p>' +
+            '<div class="ox-btn-group">' +
+              '<button type="button" class="' + oBtnClass + '" data-qid="' + q.id + '" data-val="O"' + (isAnswered ? ' disabled' : '') + '>⭕ O (맞다)</button>' +
+              '<button type="button" class="' + xBtnClass + '" data-qid="' + q.id + '" data-val="X"' + (isAnswered ? ' disabled' : '') + '>❌ X (틀리다)</button>' +
+            '</div>' +
+            '<div class="explanation-box ' + (isAnswered ? ('show ' + (isCorrect ? 'correct' : 'wrong')) : '') + '">' +
+              '<div class="explanation-title">' + (isCorrect ? '정답입니다! [해설]' : '오답입니다. 정답은 ' + q.answer + '입니다. [해설]') + '</div>' +
+              '<div>' + q.explanation + '</div>' +
+            '</div>';
+
+          oxListEl.appendChild(card);
+        });
+
+        // O/X 버튼 클릭 이벤트 바인딩
+        const choiceButtons = oxListEl.querySelectorAll('.ox-choice-btn');
+        choiceButtons.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const qid = Number(btn.getAttribute('data-qid'));
+            const val = btn.getAttribute('data-val');
+            if (oxState.userAnswers[qid]) return;
+            oxState.userAnswers[qid] = val;
+            renderOxQuiz();
+            updateOxDashboard();
+          });
+        });
+
+        updateOxDashboard();
+      }
+
+      // 틀린 문제만 다시 풀기
+      btnOxRetryWrong.addEventListener('click', function () {
+        const wrongIds = oxQuestions
+          .filter(function (q) {
+            return oxState.userAnswers[q.id] && oxState.userAnswers[q.id] !== q.answer;
+          })
+          .map(function (q) { return q.id; });
+
+        if (wrongIds.length === 0) return;
+
+        // 틀린 문항들의 기존 답안만 초기화하여 재도전
+        wrongIds.forEach(function (id) {
+          delete oxState.userAnswers[id];
+        });
+        oxState.retryMode = true;
+        oxState.retryIds = wrongIds;
+        renderOxQuiz();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+
+      // 전체 문항 보기 (재도전 모드 해제)
+      btnOxShowAll.addEventListener('click', function () {
+        oxState.retryMode = false;
+        oxState.retryIds = [];
+        renderOxQuiz();
+      });
+
+      // 전체 초기화
+      btnOxReset.addEventListener('click', function () {
+        oxState.userAnswers = {};
+        oxState.retryMode = false;
+        oxState.retryIds = [];
+        renderOxQuiz();
+      });
+
+      /* ======================================================================
+         3. 탭 3: 객관식 퀴즈 데이터 및 채점 로직 (총 5문항, 4지선다)
+         ====================================================================== */
+      const mcqQuestions = [
+        {
+          id: 1,
+          question: '논문(Section 3.3)의 절제 연구(Ablation Study) 결과에 대한 설명으로 가장 옳은 것은?',
+          options: [
+            '① Equation only 방식은 GSM8K에서도 CoT 프롬프팅과 동등한 성능을 냈다.',
+            '② Variable compute only 방식은 추가 토큰 연산을 통해 GSM8K 성능을 두 배 이상 높였다.',
+            '③ Reasoning after answer 방식은 Standard 프롬프팅과 비슷한 성능에 머물러, 정답 이전의 순차적 추론이 중요함을 시사했다.',
+            '④ 세 가지 변형 방식 모두 Standard 프롬프팅보다 큰 폭으로 높은 성능을 기록했다.'
+          ],
+          correctIndex: 2,
+          explanation: 'LaMDA 137B GSM8K 기준 Equation only(5.4%), Variable compute only(6.4%), Reasoning after answer(6.1%) 모두 Standard(6.5%) 수준에 머물거나 소폭 낮았으며, 오직 자연어로 정답 이전에 추론하는 CoT(14.3%)만 큰 폭의 향상을 보였습니다.'
+        },
+        {
+          id: 2,
+          question: 'Appendix A.3에서 저자들이 정리한 "CoT 프롬프팅이 가장 큰 효과를 발휘하는 3가지 조건"에 해당하지 않는 것은?',
+          options: [
+            '① 다단계 추론이 필요한 어려운(challenging) 태스크일 때',
+            '② 충분히 큰 대형 언어 모델(large language model)을 사용할 때',
+            '③ 기존 Standard 프롬프팅의 스케일링 곡선이 비교적 완만(flat)할 때',
+            '④ 모델의 파라미터를 태스크 전용 데이터셋으로 사전 파인튜닝했을 때'
+          ],
+          correctIndex: 3,
+          explanation: 'Appendix A.3에 명시된 3가지 조건은 (1) 다단계 추론이 필요한 어려운 과제, (2) 대형 언어 모델 사용, (3) 표준 프롬프팅의 스케일링 곡선이 비교적 완만할 때입니다. CoT 프롬프팅은 파인튜닝 없이 off-the-shelf 모델에 적용하는 기법입니다.'
+        },
+        {
+          id: 3,
+          question: '논문의 3대 추론 영역(산술·상식·기호) 실험 결과에 대한 설명으로 틀린 것은?',
+          options: [
+            '① PaLM 540B + CoT는 Sports Understanding에서 95.4%를 기록해 인간 기준(84%)을 상회했다.',
+            '② 외부 Python 계산기(ext. calc)를 CoT와 결합하면 GSM8K 등 대부분의 산술 벤치마크 성능이 추가로 향상되었다.',
+            '③ 상식 추론 벤치마크 중 CSQA에서도 PaLM 540B + CoT는 Standard 대비 30%p 이상의 극적인 향상을 보였다.',
+            '④ 기호 추론(Last Letter Concatenation, Coin Flip)에서 CoT는 예시보다 긴 시퀀스(OOD)에 대한 길이 일반화를 가능하게 했다.'
+          ],
+          correctIndex: 2,
+          explanation: 'Section 4 및 Table 4에 따르면 PaLM 540B의 CSQA 성능은 Standard 78.1% → CoT 79.9%로 향상 폭이 미미했습니다(논문 본문 p.7: "though note that gain was minimal on CSQA").'
+        },
+        {
+          id: 4,
+          question: '논문의 오류 분석(Section 3.2, Appendix A.1, D.2)에서 밝혀진 사실로 옳은 것은?',
+          options: [
+            '① LaMDA 137B의 GSM8K 오답 중 "1단계 누락(one step missing)" 오류는 22%를 차지했다.',
+            '② PaLM 62B에서 540B로 규모를 키워도 "1단계 누락" 오류는 전혀 해결되지 않았다.',
+            '③ 자유 서술형(GSM8K)보다 객관식/이진 분류 문제에서 우연히 정답에 도달할 확률이 더 낮다.',
+            '④ GSM8K에서 최종 답이 맞은 50개 사례 중 절반 이상이 우연히 맞은 오답 추론이었다.'
+          ],
+          correctIndex: 0,
+          explanation: 'LaMDA 137B 오답 50개 중 1단계 누락은 22%(기호 매핑 16%, 계산기 오류만 8%, 의미 이해/일관성 54%)였습니다. PaLM 540B는 62B의 1단계 누락 18개 중 12개를 해결했고, GSM8K 정답 50개 중 우연한 정답은 단 1개(Appendix D.1)였으며, 이진/객관식에서 우연한 정답 가능성이 더 높다고 명시되어 있습니다.'
+        },
+        {
+          id: 5,
+          question: '논문(Section 3.4, Appendix A.2, Section 6)에서 언급한 CoT 프롬프팅의 강건성 및 한계점에 대한 설명으로 옳은 것은?',
+          options: [
+            '① 서로 다른 작성자(Annotator B, C)나 간결한 스타일로 CoT를 작성하면 Standard 프롬프팅보다 성능이 낮아진다.',
+            '② CoT는 예시 작성 방식에 전혀 영향을 받지 않으므로 프롬프트 엔지니어링이 전혀 필요 없다.',
+            '③ CoT는 사람의 사고 과정을 모방하지만, 신경망이 실제로 "추론"하는지 여부는 여전히 열린 질문(open question)이다.',
+            '④ CoT는 소형 모델에서도 쉽게 창발하므로 실제 서비스 배포(serving) 비용이 매우 저렴하다.'
+          ],
+          correctIndex: 2,
+          explanation: 'Annotator A/B/C와 간결한 스타일 모두 Standard보다 크게 높았지만, Coin Flip(A: 99.6% vs. C: 71.4%)처럼 편차가 있어 프롬프트 엔지니어링이 여전히 중요합니다. 또한 대형 모델에서만 창발해 서빙 비용이 높다는 점이 한계로 지적되었습니다.'
+        }
+      ];
+
+      const mcqState = {
+        selected: {}, // qid -> optionIndex
+        submitted: false
+      };
+
+      const mcqListEl = document.getElementById('mcq-quiz-list');
+      const mcqResultBanner = document.getElementById('mcq-result-banner');
+      const mcqScoreMain = document.getElementById('mcq-score-main');
+      const mcqScoreSub = document.getElementById('mcq-score-sub');
+      const mcqAlert = document.getElementById('mcq-alert');
+      const btnMcqSubmit = document.getElementById('btn-mcq-submit');
+      const btnMcqReset = document.getElementById('btn-mcq-reset');
+      const btnMcqResetTop = document.getElementById('btn-mcq-reset-top');
+
+      function renderMcqQuiz() {
+        mcqListEl.innerHTML = '';
+
+        mcqQuestions.forEach(function (q) {
+          const userPick = mcqState.selected[q.id];
+          const isSubmitted = mcqState.submitted;
+          const isCorrect = isSubmitted && userPick === q.correctIndex;
+
+          const card = document.createElement('article');
+          card.id = 'mcq-card-' + q.id;
+          card.className = 'mcq-card' + (isSubmitted ? (isCorrect ? ' is-correct' : ' is-wrong') : '');
+
+          const statusHtml = isSubmitted
+            ? '<span class="q-status ' + (isCorrect ? 'correct' : 'wrong') + '">' + (isCorrect ? '✓ 정답' : '✕ 오답') + '</span>'
+            : '';
+
+          let optionsHtml = '';
+          q.options.forEach(function (optText, idx) {
+            let optClass = 'mcq-option';
+            if (isSubmitted) {
+              optClass += ' locked';
+              if (idx === q.correctIndex) {
+                optClass += ' opt-correct';
+              } else if (idx === userPick && userPick !== q.correctIndex) {
+                optClass += ' opt-wrong';
+              }
+            } else if (idx === userPick) {
+              optClass += ' selected';
+            }
+
+            const checkedAttr = idx === userPick ? ' checked' : '';
+            const disabledAttr = isSubmitted ? ' disabled' : '';
+
+            optionsHtml +=
+              '<label class="' + optClass + '">' +
+                '<input type="radio" name="mcq-q-' + q.id + '" value="' + idx + '" data-qid="' + q.id + '"' + checkedAttr + disabledAttr + '>' +
+                '<span>' + optText + '</span>' +
+              '</label>';
+          });
+
+          card.innerHTML =
+            '<div class="q-meta">' +
+              '<span class="q-badge">객관식 문항 ' + q.id + '</span>' +
+              statusHtml +
+            '</div>' +
+            '<p class="q-text">' + q.question + '</p>' +
+            '<div class="mcq-options">' + optionsHtml + '</div>' +
+            '<div class="explanation-box ' + (isSubmitted ? ('show ' + (isCorrect ? 'correct' : 'wrong')) : '') + '">' +
+              '<div class="explanation-title">' + (isCorrect ? '정답입니다! [해설]' : '오답입니다. 정답은 ' + (q.correctIndex + 1) + '번입니다. [해설]') + '</div>' +
+              '<div>' + q.explanation + '</div>' +
+            '</div>';
+
+          mcqListEl.appendChild(card);
+        });
+
+        // 라디오 선택 이벤트 바인딩
+        if (!mcqState.submitted) {
+          const radios = mcqListEl.querySelectorAll('input[type="radio"]');
+          radios.forEach(function (radio) {
+            radio.addEventListener('change', function () {
+              const qid = Number(radio.getAttribute('data-qid'));
+              mcqState.selected[qid] = Number(radio.value);
+              mcqAlert.classList.remove('show');
+              renderMcqQuiz();
+            });
+          });
+        }
+
+        // 제출 버튼 상태 갱신
+        btnMcqSubmit.disabled = mcqState.submitted;
+      }
+
+      // 객관식 제출 및 채점
+      btnMcqSubmit.addEventListener('click', function () {
+        const unanswered = mcqQuestions
+          .filter(function (q) { return mcqState.selected[q.id] === undefined; })
+          .map(function (q) { return q.id; });
+
+        if (unanswered.length > 0) {
+          mcqAlert.textContent = '아직 선택하지 않은 문항이 있습니다: ' + unanswered.join('번, ') + '번 문항을 모두 선택한 뒤 제출해 주세요.';
+          mcqAlert.classList.add('show');
+          const firstMissing = document.getElementById('mcq-card-' + unanswered[0]);
+          if (firstMissing) {
+            firstMissing.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          return;
+        }
+
+        mcqAlert.classList.remove('show');
+        mcqState.submitted = true;
+
+        let score = 0;
+        mcqQuestions.forEach(function (q) {
+          if (mcqState.selected[q.id] === q.correctIndex) {
+            score++;
+          }
+        });
+
+        const total = mcqQuestions.length;
+        const pct = Math.round((score / total) * 100);
+        mcqScoreMain.textContent = '총점: ' + score + ' / ' + total + '점 (정답률 ' + pct + '%)';
+        mcqScoreSub.textContent = score === total
+          ? '완벽합니다! 논문의 핵심 개념과 실험 수치를 정확히 이해하고 계시네요.'
+          : '초록색(정답)과 빨간색(오답) 표시 및 아래 문항별 해설을 확인해 복습해 보세요.';
+        mcqResultBanner.classList.add('show');
+
+        renderMcqQuiz();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+
+      function resetMcqQuiz() {
+        mcqState.selected = {};
+        mcqState.submitted = false;
+        mcqResultBanner.classList.remove('show');
+        mcqAlert.classList.remove('show');
+        renderMcqQuiz();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+
+      btnMcqReset.addEventListener('click', resetMcqQuiz);
+      btnMcqResetTop.addEventListener('click', resetMcqQuiz);
+
+      // 초기 렌더링
+      renderOxQuiz();
+      renderMcqQuiz();
+    })();
+  </script>
+</body>
+</html>
