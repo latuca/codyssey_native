@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>에코빈 · 수거함 결함 관리</title>
+<meta name="claude:search" content="에코빈 관제의 하위 화면인 수거함 결함 관리 시안. 만재, 오분류 경고, 센서 오류, 조치 완료로 결함 목록을 거르고, 줄을 누르면 오른쪽 패널에 최근 분류 로그와 AI 모듈 상태가 열려 조치 완료로 바꿀 수 있다.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="logo" href="index.html"><i></i>에코빈</a>
+  <nav class="nav">
+    <a href="index.html#service">서비스</a><a href="sites.html">도입 현장</a><a class="on" href="dashboard.html">관제</a><a href="index.html#about">회사 소개</a><a href="index.html#contact">문의하기</a>
+  </nav>
+  <div class="lang"><button class="on">KO</button><button>EN</button></div>
+  <button class="menu-btn" type="button" aria-haspopup="dialog" aria-label="전체 메뉴 열기"><b><span></span><span></span><span></span></b>메뉴</button>
+</div></header>
+
+<main class="wrap">
+  <nav class="crumb"><a href="dashboard.html">← 관제 대시보드</a><span>/</span><span>한국대학교 서울캠퍼스 &gt; 관제 &gt; 수거함 결함 관리</span></nav>
+  <div class="ph">
+    <h1>수거함 결함 관리</h1>
+    <span class="meta">한국대학교 서울캠퍼스 · 오늘 · 마지막 갱신 13:52</span>
+  </div>
+
+  <div class="filters" id="filters" role="tablist"></div>
+
+  <div class="dgrid">
+    <section>
+      <table class="stack">
+        <thead><tr><th>수거함</th><th>위치</th><th>유형</th><th>발생</th><th>수치</th><th>처리 상태</th></tr></thead>
+        <tbody id="list"></tbody>
+      </table>
+      <p class="none" id="none" hidden>이 조건에 해당하는 결함이 없습니다.</p>
+    </section>
+    <aside class="panel" id="panel" aria-live="polite">
+      <p class="empty">왼쪽 목록에서 수거함을 선택하면 상세 정보가 여기에 표시됩니다.</p>
+    </aside>
+  </div>
+</main>
+<script src="app.js"></script>
+<script>
+{
+  const FILTERS = [
+    ['all',    '전체',       () => true],
+    ['full',   '만재',       d => d.type === 'full'],
+    ['mis',    '오분류 경고', d => d.type === 'mis'],
+    ['sensor', '센서 오류',   d => d.type === 'sensor'],
+    ['done',   '조치 완료',   d => isDone(d)],
+  ];
+  let filter = 'all', selected = null;
+  const $ = id => document.getElementById(id);
+
+  /* 수거함별 최근 분류 로그 (예시 데이터) */
+  const NAMES = ['종이','플라스틱','골판지','금속','일반','유리'];
+  function logs(d) {
+    const [h, m] = d.time.split(':').map(Number);
+    const t = k => { const x = h * 60 + m - k * 4; return String(Math.floor(x / 60)).padStart(2,'0') + ':' + String(x % 60).padStart(2,'0'); };
+    const seed = d.id.charCodeAt(4) + d.id.charCodeAt(8);
+    return [0,1,2,3,4].map(k => {
+      const item = NAMES[(seed + k * 2) % 6], conf = 97 - ((seed + k * 7) % 12);
+      if (d.type === 'mis' && k === 0) return [t(k), '유리', '플라스틱 칸 투입', 71, 'mis'];
+      if (d.type === 'full' && k === 0) return [t(k), item, '적재 ' + d.val + '% 도달', conf, 'full'];
+      return [t(k), item, '정상 분류', conf, ''];
+    });
+  }
+
+  function renderFilters() {
+    $('filters').innerHTML = FILTERS.map(([k, label, fn]) =>
+      `<button role="tab" data-f="${k}" class="${k === filter ? 'on' : ''}" aria-selected="${k === filter}">${label}<b>${DEFECTS.filter(fn).length}</b></button>`).join('');
+  }
+
+  function stateHtml(d) {
+    if (isDone(d)) return '<span class="st done">조치 완료</span>';
+    return `<span class="st ${d.type === 'full' ? 'c-full' : 'c-mis'}">${d.state}</span>`;
+  }
+  const valText = d => d.type === 'full' ? '적재 ' + d.val + '%' : '혼입률 ' + d.val + '%';
+
+  function renderList() {
+    const fn = FILTERS.find(f => f[0] === filter)[2];
+    const rows = DEFECTS.filter(fn);
+    $('list').innerHTML = rows.map(d => `
+      <tr class="link ${d.id === selected ? 'sel' : ''}" data-id="${d.id}" tabindex="0">
+        <td class="id">${d.id}</td><td>${d.loc}</td>
+        <td><span class="dot b-${TYPE[d.type].cls}"></span>${TYPE[d.type].label}</td>
+        <td class="num">${d.time}</td><td class="num">${valText(d)}</td><td>${stateHtml(d)}</td>
+      </tr>`).join('');
+    $('none').hidden = rows.length > 0;
+  }
+
+  function renderPanel() {
+    const d = DEFECTS.find(x => x.id === selected);
+    if (!d) { $('panel').innerHTML = '<p class="empty">왼쪽 목록에서 수거함을 선택하면 상세 정보가 여기에 표시됩니다.</p>'; return; }
+    const done = isDone(d);
+    $('panel').innerHTML = `
+      <h3>${d.id}</h3>
+      <p class="loc">${d.loc} · <span class="${done ? '' : 'c-' + TYPE[d.type].cls}">${TYPE[d.type].label}</span> ${d.time} · ${valText(d)}</p>
+      <dl class="spec">
+        <div><dt>처리 상태</dt><dd>${stateHtml(d)}</dd></div>
+        <div><dt>현재 적재량</dt><dd>${curFill(d)}%</dd></div>
+      </dl>
+      <h4>최근 분류 로그</h4>
+      <table class="log"><tbody>
+        ${logs(d).map(([t, item, res, c, k]) => `<tr><td class="num">${t}</td><td>${item}</td><td class="${k ? 'c-' + k : ''}">${res}</td><td class="num" style="text-align:right">${c}%</td></tr>`).join('')}
+      </tbody></table>
+      <h4>AI 모듈 상태</h4>
+      <dl class="spec">
+        <div><dt>칩</dt><dd>${AI.chip} · 정상</dd></div>
+        <div><dt>메모리</dt><dd>${AI.sram}KB / ${AI.sramMax}KB</dd></div>
+        <div><dt>저장 공간</dt><dd>${AI.flash}</dd></div>
+        <div><dt>마지막 통신</dt><dd>13:51</dd></div>
+      </dl>
+      <div class="act">
+        <button class="btn fill" id="doneBtn" ${done ? 'disabled' : ''}>${done ? '조치 완료됨' : '조치 완료로 변경'}</button>
+        ${done ? '<button class="undo" id="undoBtn">되돌리기</button>' : ''}
+      </div>
+      <p class="note">변경 내용은 이 브라우저에만 저장되며 대시보드 수치에도 반영됩니다.</p>`;
+  }
+
+  function render() { renderFilters(); renderList(); renderPanel(); }
+
+  function select(id) {
+    selected = id;
+    if (history.replaceState) history.replaceState(null, '', '#' + id);
+    renderList(); renderPanel();
+    if (matchMedia('(max-width:1060px)').matches) $('panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  $('filters').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    filter = b.dataset.f;
+    if (history.replaceState) history.replaceState(null, '', filter === 'all' ? location.pathname : '#' + filter);
+    render();
+  });
+  $('list').addEventListener('click', e => { const tr = e.target.closest('tr'); if (tr) select(tr.dataset.id); });
+  $('list').addEventListener('keydown', e => { if (e.key === 'Enter') { const tr = e.target.closest('tr'); if (tr) select(tr.dataset.id); } });
+  $('panel').addEventListener('click', e => {
+    const d = DEFECTS.find(x => x.id === selected); if (!d) return;
+    if (e.target.id === 'doneBtn') { d.state = '조치 완료'; saveState(); render(); }
+    if (e.target.id === 'undoBtn') { d.state = d.type === 'full' ? '수거 요청' : '확인 중'; saveState(); render(); }
+  });
+
+  function fromHash() {
+    const h = decodeURIComponent(location.hash.slice(1));
+    if (FILTERS.some(f => f[0] === h)) { filter = h; }
+    else if (DEFECTS.some(d => d.id === h)) { selected = h; filter = 'all'; }
+    render();
+  }
+  addEventListener('hashchange', fromHash);
+  fromHash();
+}
+</script>
+</body>
+</html>

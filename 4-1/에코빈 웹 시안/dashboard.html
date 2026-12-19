@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>에코빈 · 통합 관제 대시보드</title>
+<meta name="claude:search" content="에코빈 통합 관제 대시보드 시안. 한 캠퍼스의 수거함 48대 현황, 적재량과 상태, 6종 품목별 수거 비율, AI 분류 모듈 상태, 오늘 수거 동선을 한 화면에 보여준다. 만재와 오분류 항목을 누르면 결함 관리 화면으로 이동한다.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="logo" href="index.html"><i></i>에코빈</a>
+  <nav class="nav">
+    <a href="index.html#service">서비스</a><a href="sites.html">도입 현장</a><a class="on" href="dashboard.html">관제</a><a href="index.html#about">회사 소개</a><a href="index.html#contact">문의하기</a>
+  </nav>
+  <div class="lang"><button class="on">KO</button><button>EN</button></div>
+  <button class="menu-btn" type="button" aria-haspopup="dialog" aria-label="전체 메뉴 열기"><b><span></span><span></span><span></span></b>메뉴</button>
+</div></header>
+
+<main class="wrap">
+  <nav class="crumb"><a href="sites.html">← 도입 현장</a><span>/</span><span>한국대학교 서울캠퍼스</span><span>/</span><span>통합 관제 대시보드</span></nav>
+  <div class="ph">
+    <h1>한국대학교 서울캠퍼스</h1>
+    <span class="meta">마지막 갱신 13:52</span>
+  </div>
+
+  <div class="kpi">
+    <div><span>수거함</span><b>48<small>대</small></b><em>공학관 외 5개 건물</em></div>
+    <div><span>가동</span><b>48<small>대</small></b><em>센서 오류 0대</em></div>
+    <a href="defects.html#full"><span>오늘 만재</span><b class="c-full">6<small>건</small></b><em id="kFull"></em></a>
+    <a href="defects.html#mis"><span>오분류 경고</span><b class="c-mis">4<small>건</small></b><em id="kMis"></em></a>
+  </div>
+
+  <div class="grid2">
+    <section>
+      <h2 class="t">수거함 현황 <a href="defects.html">결함 관리 →</a></h2>
+      <table class="stack">
+        <thead><tr><th>수거함</th><th>위치</th><th>적재량</th><th>상태</th></tr></thead>
+        <tbody id="bins"></tbody>
+      </table>
+      <p class="note">만재·오분류 줄을 누르면 해당 수거함의 결함 관리 화면이 열립니다. 표는 결함 발생 수거함과 일부 정상 수거함만 보여 줍니다.</p>
+    </section>
+
+    <aside>
+      <section class="block" id="items">
+        <h2 class="t">오늘 품목별 수거</h2>
+        <div class="bars" id="bars"></div>
+      </section>
+
+      <section class="block">
+        <h2 class="t">AI 분류 모듈</h2>
+        <dl class="spec" id="ai"></dl>
+      </section>
+
+      <section class="block" id="route">
+        <h2 class="t">오늘 수거 동선 <a href="defects.html#full">만재 목록 →</a></h2>
+        <ol class="route" id="routeList"></ol>
+      </section>
+    </aside>
+  </div>
+</main>
+<script src="app.js"></script>
+<script>
+{
+  const openFull = DEFECTS.filter(d => d.type === 'full' && !isDone(d));
+  const openMis  = DEFECTS.filter(d => d.type === 'mis'  && !isDone(d));
+  document.getElementById('kFull').textContent = '미조치 ' + openFull.length + '건';
+  document.getElementById('kMis').textContent  = '미조치 ' + openMis.length + '건';
+
+  const status = d => {
+    if (!d.type || isDone(d)) return '<span class="dot b-ok"></span>정상';
+    return d.type === 'full' ? '<span class="dot b-full"></span><span class="c-full">수거 필요</span>'
+                             : '<span class="dot b-mis"></span><span class="c-mis">오분류 경고</span>';
+  };
+  const rows = [...DEFECTS.map(d => ({ ...d, f: curFill(d), open: !isDone(d) })),
+                ...NORMAL.map(n => ({ ...n, f: n.fill, open: false }))]
+    .sort((a, b) => (b.open - a.open) || (b.f - a.f));
+  document.getElementById('bins').innerHTML = rows.map(r => `
+    <tr class="${r.type ? 'link' : ''}" ${r.type ? `data-id="${r.id}" tabindex="0"` : ''}>
+      <td class="id">${r.id}</td><td>${r.loc}</td>
+      <td><div class="fill"><i><u class="${r.f >= 90 ? 'hi' : ''}" style="width:${r.f}%"></u></i><span class="num">${r.f}%</span></div></td>
+      <td>${status(r)}</td>
+    </tr>`).join('');
+  const go = tr => { if (tr && tr.dataset.id) location.href = 'defects.html#' + tr.dataset.id; };
+  const tb = document.getElementById('bins');
+  tb.addEventListener('click', e => go(e.target.closest('tr')));
+  tb.addEventListener('keydown', e => { if (e.key === 'Enter') go(e.target.closest('tr')); });
+
+  document.getElementById('bars').innerHTML = ITEMS.map(([n, p]) =>
+    `<div class="bar"><span>${n}</span><i><u style="width:${p / 27 * 100}%"></u></i><b>${p}%</b></div>`).join('');
+
+  document.getElementById('ai').innerHTML = `
+    <div><dt>칩</dt><dd>${AI.chip}</dd></div>
+    <div><dt>메모리 사용</dt><dd>${AI.sram}KB / ${AI.sramMax}KB</dd></div>
+    <div><dt>저장 공간</dt><dd>${AI.flash}</dd></div>
+    <div><dt>분류 정확도</dt><dd>${AI.acc}</dd></div>
+    <div><dt>오늘 분류</dt><dd>${AI.today.toLocaleString('ko-KR')}건</dd></div>`;
+
+  const rl = document.getElementById('routeList');
+  rl.innerHTML = openFull.length
+    ? openFull.sort((a, b) => a.id.localeCompare(b.id)).map(d => `<li><a href="defects.html#${d.id}"><b>${d.id}</b> ${d.loc}</a><span>적재 ${d.val}%</span></li>`).join('')
+    : '<li>남은 수거 요청이 없습니다<span></span></li>';
+}
+</script>
+</body>
+</html>

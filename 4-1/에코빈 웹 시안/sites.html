@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>에코빈 · 도입 현장</title>
+<meta name="claude:search" content="에코빈이 설치된 현장 목록 시안. 대학 캠퍼스, 오피스, 아파트, 지자체 분류 탭으로 현장을 거르고, 현장을 누르면 그 현장의 통합 관제 대시보드로 이동한다. 카드 없이 글자 목록과 얇은 구분선으로 구성.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="logo" href="index.html"><i></i>에코빈</a>
+  <nav class="nav">
+    <a href="index.html#service">서비스</a><a class="on" href="sites.html">도입 현장</a><a href="dashboard.html">관제</a><a href="index.html#about">회사 소개</a><a href="index.html#contact">문의하기</a>
+  </nav>
+  <div class="lang"><button class="on">KO</button><button>EN</button></div>
+  <button class="menu-btn" type="button" aria-haspopup="dialog" aria-label="전체 메뉴 열기"><b><span></span><span></span><span></span></b>메뉴</button>
+</div></header>
+
+<main class="wrap" style="padding-bottom:96px">
+  <nav class="crumb"><a href="index.html">← 홈</a><span>/</span><span>도입 현장</span></nav>
+  <div class="ph">
+    <h1>도입 현장</h1>
+    <span class="meta">현장을 선택하면 수거함 관제 화면으로 이동합니다</span>
+  </div>
+
+  <div class="filters" id="tabs" role="tablist"></div>
+  <div id="groups"></div>
+</main>
+<script src="app.js"></script>
+<script>
+{
+  const GROUPS = [
+    ['univ', '대학 캠퍼스', [
+      { name:'한국대학교 서울캠퍼스', desc:'공학관·학생회관·도서관·기숙사·인문관', bins:48, href:'dashboard.html', alert:true },
+      { name:'미래대학교', desc:'본관·학생식당', bins:22 },
+    ]],
+    ['office', '오피스·사옥', [ { name:'그린타워 본사', desc:'3~12층 휴게실', bins:18 } ]],
+    ['apt', '아파트·주거단지', [ { name:'하늘마을 3단지', desc:'분리수거장 4곳', bins:12 } ]],
+    ['gov', '지자체·공공시설', [ { name:'서울 ○○구청', desc:'공공청사·주민센터', bins:30 } ]],
+    ['retrofit', '기존 수거함 연동', []],
+  ];
+  const TABS = [['all','전체'], ...GROUPS.map(g => [g[0], g[1]])];
+  let tab = 'all';
+  const openFull = DEFECTS.filter(d => d.type === 'full' && !isDone(d)).length;
+  const count = k => k === 'all' ? GROUPS.reduce((n, g) => n + g[2].length, 0) : GROUPS.find(g => g[0] === k)[2].length;
+
+  function row(s) {
+    if (s.href) return `<a href="${s.href}"><strong>${s.name}</strong><span class="d">${s.desc}</span>
+      <span class="n">수거함 ${s.bins}대${s.alert && openFull ? ` · <span class="c-full"><span class="dot b-full"></span>수거 필요 ${openFull}</span>` : ''}</span><span class="ar">→</span></a>`;
+    return `<div class="row"><strong>${s.name}</strong><span class="d">${s.desc}</span><span class="n">수거함 ${s.bins}대 · <span style="color:var(--sub)">관제 화면 시안 미포함</span></span><span></span></div>`;
+  }
+  function render() {
+    document.getElementById('tabs').innerHTML = TABS.map(([k, l]) =>
+      `<button role="tab" data-t="${k}" class="${k === tab ? 'on' : ''}" aria-selected="${k === tab}">${l}<b>${count(k)}</b></button>`).join('');
+    document.getElementById('groups').innerHTML = GROUPS.filter(g => tab === 'all' || g[0] === tab).map(([k, l, list]) => `
+      <section class="block" style="margin-top:40px">
+        <h2 class="t">${l}</h2>
+        <div class="rows">${list.length ? list.map(row).join('') :
+          '<p class="empty-row">운영 중인 현장이 아직 없습니다. 쓰던 수거함에 AI 모듈만 붙이는 방식은 <a href="index.html#contact">문의하기</a>에서 상담할 수 있습니다.</p>'}</div>
+      </section>`).join('');
+  }
+  document.getElementById('tabs').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    tab = b.dataset.t;
+    if (history.replaceState) history.replaceState(null, '', tab === 'all' ? location.pathname : '#' + tab);
+    render();
+  });
+  function fromHash() { const h = location.hash.slice(1); tab = TABS.some(t => t[0] === h) ? h : 'all'; render(); }
+  addEventListener('hashchange', fromHash);
+  fromHash();
+}
+</script>
+</body>
+</html>
