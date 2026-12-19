@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chain-of-Thought Prompting 학습 노트</title>
+<style>
+:root{
+  --bg:#0b1020; --panel:#121a2e; --panel2:#18233d; --text:#eef3ff;
+  --muted:#a9b5cf; --accent:#65d9ff; --accent2:#8b7cff;
+  --good:#49d17d; --bad:#ff6b78; --line:#2a385a;
+}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(135deg,#080d18,#10182c 55%,#0b1020);
+color:var(--text);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.65}
+.container{max-width:1100px;margin:0 auto;padding:28px 20px 60px}
+header{padding:30px 0 20px}
+.kicker{color:var(--accent);font-weight:800;letter-spacing:.08em;font-size:.8rem}
+h1{margin:7px 0;font-size:clamp(1.8rem,4vw,3rem);line-height:1.15}
+.subtitle{color:var(--muted);margin:0;max-width:850px}
+.tabs{position:sticky;top:0;z-index:5;display:flex;gap:8px;padding:10px 0;background:rgba(8,13,24,.92);backdrop-filter:blur(10px)}
+.tab{border:1px solid var(--line);background:var(--panel);color:var(--muted);padding:12px 18px;border-radius:12px;cursor:pointer;font-weight:800}
+.tab.active{color:#07121c;background:var(--accent);border-color:var(--accent)}
+.section{display:none}.section.active{display:block}
+.card{background:rgba(18,26,46,.9);border:1px solid var(--line);border-radius:18px;padding:22px;margin:18px 0;box-shadow:0 10px 35px rgba(0,0,0,.15)}
+.card h2,.card h3{margin-top:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:15px}
+.mini{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:17px}
+.mini strong{color:var(--accent)}
+.example{border-left:4px solid var(--good);background:rgba(73,209,125,.08);padding:15px 17px;border-radius:10px;margin:14px 0}
+.trap{border-left:4px solid var(--bad);background:rgba(255,107,120,.08);padding:15px 17px;border-radius:10px;margin:14px 0}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:15px 0}
+.step{background:var(--panel2);border:1px solid var(--line);padding:10px 13px;border-radius:10px}
+.arrow{color:var(--accent);font-weight:900}
+.quiz-head{display:flex;justify-content:space-between;gap:15px;align-items:center;flex-wrap:wrap}
+.stat{font-weight:800;color:var(--accent)}
+.question{margin:18px 0;padding:18px;background:var(--panel2);border:1px solid var(--line);border-radius:15px}
+.qtitle{font-weight:800;margin-bottom:12px}
+.answers{display:grid;gap:8px}
+.answer{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #344365;border-radius:10px;cursor:pointer}
+.answer:hover{border-color:var(--accent)}
+.feedback{display:none;margin-top:12px;padding:12px;border-radius:10px}
+.feedback.show{display:block}.correct{background:rgba(73,209,125,.1);border:1px solid var(--good)}
+.incorrect{background:rgba(255,107,120,.1);border:1px solid var(--bad)}
+button.action{border:0;border-radius:10px;padding:11px 15px;font-weight:800;cursor:pointer;background:var(--accent);color:#07121c}
+button.secondary{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.result{display:none;margin:18px 0;padding:18px;border-radius:14px;background:var(--panel2);border:1px solid var(--accent)}
+ul{padding-left:1.25rem}
+code{background:#080e1b;padding:2px 6px;border-radius:5px}
+footer{color:var(--muted);font-size:.85rem;margin-top:30px}
+@media(max-width:650px){.tabs{overflow-x:auto}.tab{white-space:nowrap}}
+</style>
+</head>
+<body>
+<div class="container">
+<header>
+  <div class="kicker">AI / NLP STUDY NOTE</div>
+  <h1>Chain-of-Thought Prompting</h1>
+  <p class="subtitle">Wei et al., “Chain-of-Thought Prompting Elicits Reasoning in Large Language Models”의 핵심 내용을 바탕으로 만든 인터랙티브 학습 노트</p>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="summary">① 개념 요약</button>
+  <button class="tab" data-tab="ox">② O/X 퀴즈</button>
+  <button class="tab" data-tab="mcq">③ 객관식 퀴즈</button>
+</nav>
+
+<section id="summary" class="section active">
+<div class="card">
+<h2>1. 핵심 개념</h2>
+<p><strong>Chain of Thought(CoT)</strong>는 최종 답만 출력하도록 하는 대신, <strong>최종 출력으로 이어지는 중간 자연어 추론 단계들의 연쇄</strong>를 모델이 생성하도록 하는 방식이다.</p>
+<div class="flow">
+<div class="step">Input</div><div class="arrow">→</div>
+<div class="step">중간 추론 단계</div><div class="arrow">→</div>
+<div class="step">Final output</div>
+</div>
+<div class="example"><strong>[예시]</strong><br>
+복잡한 수학 문제에서 “정답은 7”만 출력하는 대신, 문제에 주어진 값을 순서대로 해석하고 중간 계산을 수행한 뒤 “따라서 답은 7”에 도달하는 형태가 CoT의 기본 아이디어다.</div>
+</div>
+
+<div class="card">
+<h2>2. 왜 필요한가?</h2>
+<div class="grid">
+<div class="mini"><strong>Standard prompting</strong><br>입력–출력 예시를 제공하고 바로 답을 생성하게 한다.</div>
+<div class="mini"><strong>CoT prompting</strong><br>입력–CoT–출력 형태의 few-shot 예시를 제공한다.</div>
+<div class="mini"><strong>핵심 차이</strong><br>단순히 최종 답을 보여주는 것이 아니라 중간 추론 과정을 예시로 제공한다.</div>
+</div>
+<div class="trap"><strong>[함정 포인트]</strong><br>
+CoT가 단순히 “더 많은 토큰을 출력하게 하는 것”이라고 보면 안 된다. 논문의 ablation에서는 단순히 계산량만 늘리는 변형보다 <strong>자연어로 표현된 중간 단계의 순차적 추론</strong>에 유용성이 있음을 확인했다.</div>
+</div>
+
+<div class="card">
+<h2>3. 논문에서 다룬 추론 영역</h2>
+<ul>
+<li><strong>Arithmetic reasoning:</strong> GSM8K, SVAMP, ASDiv, AQuA, MAWPS 등의 수학 문장제/산술 추론</li>
+<li><strong>Commonsense reasoning:</strong> CSQA, StrategyQA, Date Understanding, Sports Understanding, SayCan</li>
+<li><strong>Symbolic reasoning:</strong> 기호 조작 및 주어진 논리 구조를 이용한 일반화</li>
+</ul>
+<div class="example"><strong>[예시]</strong><br>
+논문은 산술 추론에서 PaLM 540B의 CoT prompting이 GSM8K에서 standard prompting보다 큰 폭의 성능 향상을 보였다고 보고한다. 또한 commonsense 및 symbolic reasoning에서도 CoT의 효과를 실험했다.</div>
+</div>
+
+<div class="card">
+<h2>4. Few-shot prompting과의 관계</h2>
+<p>이 논문의 접근은 별도의 task-specific fine-tuning 없이 <strong>few-shot exemplars</strong>에 CoT를 포함하는 방식이다.</p>
+<div class="flow">
+<div class="step">질문/입력</div><div class="arrow">+</div>
+<div class="step">CoT가 포함된 몇 개의 예시</div><div class="arrow">→</div>
+<div class="step">새 문제의 추론 + 답</div>
+</div>
+<div class="trap"><strong>[함정 포인트]</strong><br>
+이 논문에서 CoT prompting을 적용하기 위해 모델을 fine-tuning한 것이 아니다. 논문은 off-the-shelf language model에 prompting 기반 inference를 수행했으며, fine-tuning을 하지 않았다고 명시한다.</div>
+</div>
+
+<div class="card">
+<h2>5. 모델 크기와 CoT</h2>
+<p>논문에서는 CoT reasoning의 효과가 <strong>충분히 큰 모델에서 두드러진다</strong>는 점을 강조한다. 특히 여러 실험에서 모델 규모가 커질수록 CoT의 이점이 커지는 경향을 관찰했다.</p>
+<div class="example"><strong>[예시]</strong><br>
+PaLM 8B, 62B, 540B 등을 비교하는 실험에서 CoT의 효과가 모델 규모와 함께 크게 나타나는 사례가 제시된다.</div>
+<div class="trap"><strong>[함정 포인트]</strong><br>
+“CoT를 쓰면 모든 모델에서 항상 좋아진다”는 의미는 아니다. 논문은 모델별 차이와 task별 차이를 보고했으며, 일부 task에서는 개선 폭이 작거나 모델에 따라 효과가 완전히 동일하게 전달되지 않았다.</div>
+</div>
+
+<div class="card">
+<h2>6. CoT의 장점과 한계</h2>
+<div class="grid">
+<div class="mini"><strong>장점</strong><ul>
+<li>복잡한 문제를 중간 단계로 분해할 수 있다.</li>
+<li>모델이 어떤 경로로 답에 도달했는지 살펴볼 단서를 제공한다.</li>
+<li>산술·상식·기호 추론 등 여러 reasoning task에 적용 가능성을 보였다.</li>
+</ul></div>
+<div class="mini"><strong>한계</strong><ul>
+<li>CoT가 항상 올바른 추론 경로를 보장하지 않는다.</li>
+<li>CoT가 실제 신경망 내부의 “진짜 사고 과정”임을 의미하지 않는다.</li>
+<li>큰 모델에서의 효과는 실제 서비스 비용 문제와 연결될 수 있다.</li>
+<li>fine-tuning에 대규모 CoT annotation을 사용할 경우 annotation 비용 문제가 생길 수 있다.</li>
+</ul></div>
+</div>
+<div class="trap"><strong>[함정 포인트]</strong><br>
+<strong>“CoT가 생성되었다 = 모델의 실제 내부 추론 과정이 공개되었다”</strong>는 해석은 논문이 보장하는 내용이 아니다. 논문도 CoT가 인간의 사고 과정을 모방하지만 실제로 신경망이 “reasoning”하고 있는지는 열린 문제라고 설명한다.</div>
+</div>
+
+<div class="card">
+<h2>7. 시험 직전 압축 정리</h2>
+<ul>
+<li><strong>CoT 정의:</strong> 최종 출력으로 이어지는 중간 자연어 추론 단계들의 연쇄</li>
+<li><strong>방법:</strong> few-shot prompt에 input–CoT–output 예시를 제공</li>
+<li><strong>목표:</strong> multi-step reasoning을 필요한 중간 단계로 분해</li>
+<li><strong>실험:</strong> arithmetic / commonsense / symbolic reasoning</li>
+<li><strong>핵심 관찰:</strong> 충분히 큰 모델에서 CoT의 효과가 두드러짐</li>
+<li><strong>중요한 한계:</strong> 올바른 추론을 보장하지 않으며 실제 내부 reasoning과 동일하다고 볼 수 없음</li>
+</ul>
+</div>
+</section>
+
+<section id="ox" class="section">
+<div class="card">
+<div class="quiz-head"><div><h2>② O/X 퀴즈</h2><p>문항을 클릭하면 즉시 채점됩니다.</p></div><div class="stat" id="oxScore">정답률: 0%</div></div>
+<div id="oxQuiz"></div>
+<button class="action secondary" id="retryWrong" disabled>틀린 문제만 다시 풀기</button>
+<button class="action secondary" id="resetOx">전체 다시 풀기</button>
+</div>
+</section>
+
+<section id="mcq" class="section">
+<div class="card">
+<div class="quiz-head"><div><h2>③ 객관식 퀴즈</h2><p>각 문항에서 하나를 선택한 뒤 제출하세요.</p></div></div>
+<div id="mcqQuiz"></div>
+<button class="action" id="submitMcq">채점하기</button>
+<div class="result" id="mcqResult"></div>
+</div>
+</section>
+
+<footer>
+본 노트의 학습 내용은 첨부된 논문 “Chain-of-Thought Prompting Elicits Reasoning in Large Language Models”의 내용을 기반으로 구성했습니다. 자료에 없는 추가 사실이나 수치는 학습 내용에 포함하지 않았습니다.
+</footer>
+</div>
+
+<script>
+const oxData = [
+ {q:"CoT prompting은 최종 출력으로 이어지는 중간 자연어 추론 단계들을 포함하는 prompting 방식이다.",a:true,e:"논문은 chain of thought를 최종 출력으로 이어지는 일련의 중간 자연어 reasoning steps로 정의한다."},
+ {q:"이 논문은 CoT prompting을 적용하기 위해 모든 실험에서 language model을 fine-tuning했다.",a:false,e:"논문은 off-the-shelf language model에 prompting을 적용했으며 fine-tuning을 하지 않았다고 명시한다."},
+ {q:"CoT prompting은 arithmetic reasoning뿐 아니라 commonsense와 symbolic reasoning에도 실험되었다.",a:true,e:"논문은 arithmetic, commonsense, symbolic reasoning 세 영역을 평가한다."},
+ {q:"CoT의 성능 향상은 모델 크기와 관계없이 모든 모델에서 동일하게 나타났다.",a:false,e:"논문은 모델별·task별 차이를 보고하며, 충분히 큰 모델에서 효과가 두드러지는 경향을 설명한다."},
+ {q:"CoT prompting이 생성한 추론 경로는 항상 올바른 reasoning을 보장한다.",a:false,e:"논문은 올바른 reasoning path가 보장되지 않으며 incorrect answers로 이어질 수 있다고 설명한다."},
+ {q:"CoT prompting의 효과는 단순히 모델이 더 많은 계산을 하게 만드는 것만으로 설명된다.",a:false,e:"ablation 결과는 단순한 variable compute만으로 성공을 설명하기 어렵고 자연어로 표현된 intermediate steps의 유용성을 시사한다."},
+ {q:"CoT가 인간의 사고 과정을 모방한다는 것은 신경망 내부에서 실제 인간과 같은 reasoning이 일어난다는 것을 증명한다.",a:false,e:"논문은 CoT가 인간의 thought process를 emulate하지만 실제로 neural network가 reasoning하는지는 열린 문제라고 설명한다."},
+ {q:"CoT는 multi-step reasoning이 필요한 어려운 task에서 특히 유용할 가능성이 있다.",a:true,e:"논문은 task가 challenging하고 multi-step reasoning을 요구하며 충분히 큰 language model을 사용할 때 효과가 커질 수 있다는 직관을 제시한다."}
+];
+
+let oxAnswered={}, oxMode="all";
+const oxQuiz=document.getElementById("oxQuiz");
+function renderOx(){
+ oxQuiz.innerHTML="";
+ const indices=oxMode==="wrong"?Object.keys(oxAnswered).filter(i=>oxAnswered[i].selected!==oxData[i].a).map(Number):oxData.map((_,i)=>i);
+ if(indices.length===0){oxQuiz.innerHTML='<div class="example"><strong>완료!</strong> 현재 틀린 문제가 없습니다.</div>';updateScore();return;}
+ indices.forEach((i,n)=>{
+  const d=oxData[i], el=document.createElement("div"); el.className="question";
+  el.innerHTML=`<div class="qtitle">${n+1}. ${d.q}</div><div class="answers">
+  <button class="action secondary" data-v="true">O</button>
+  <button class="action secondary" data-v="false">X</button></div><div class="feedback"></div>`;
+  const fb=el.querySelector(".feedback");
+  el.querySelectorAll("button").forEach(b=>b.onclick=()=>{
+    if(oxAnswered[i]?.locked)return;
+    const val=b.dataset.v==="true"; oxAnswered[i]={selected:val,locked:true};
+    fb.className="feedback show "+(val===d.a?"correct":"incorrect");
+    fb.innerHTML=(val===d.a?"정답 ✓ ":"오답 ✗ ")+d.e;
+    el.querySelectorAll("button").forEach(x=>x.disabled=true);
+    updateScore(); document.getElementById("retryWrong").disabled=false;
+  });
+  oxQuiz.appendChild(el);
+ });
+ updateScore();
+}
+function updateScore(){
+ const vals=Object.values(oxAnswered), correct=vals.filter(x=>x.selected===true).length;
+ const total=vals.length; document.getElementById("oxScore").textContent=`정답률: ${total?Math.round(correct/total*100):0}% (${correct}/${total})`;
+}
+document.getElementById("retryWrong").onclick=()=>{oxMode="wrong";renderOx()};
+document.getElementById("resetOx").onclick=()=>{oxAnswered={};oxMode="all";renderOx()};
+renderOx();
+
+const mcqData=[
+ {q:"논문에서 정의한 chain of thought에 가장 가까운 설명은?",opts:["모델의 파라미터를 직접 수정하는 학습 방법","최종 답과 무관한 임의의 추가 텍스트","최종 출력으로 이어지는 중간 자연어 추론 단계들의 연쇄","검색 엔진에서 문서를 가져오는 과정"],a:2,e:"CoT는 final output으로 이어지는 intermediate natural language reasoning steps의 series이다."},
+ {q:"이 논문에서 CoT prompting에 사용한 기본적인 few-shot 예시의 구조는?",opts:["input → output","input → chain of thought → output","output → input → label","image → embedding → output"],a:1,e:"논문은 few-shot prompt를 input, chain of thought, output의 triple로 구성한다."},
+ {q:"다음 중 논문에서 CoT의 한계로 언급되는 것은?",opts:["항상 올바른 reasoning path를 보장한다","실제 신경망 내부 reasoning 여부가 해결된 문제다","큰 모델에서의 효과가 실제 서비스 비용과 연결될 수 있다","arithmetic task에는 적용할 수 없다"],a:2,e:"논문은 큰 모델에서 CoT가 나타나는 것이 real-world serving cost를 높일 수 있음을 한계로 언급한다."},
+ {q:"다음 중 논문의 실험 영역에 포함되지 않는 것은?",opts:["Arithmetic reasoning","Commonsense reasoning","Symbolic reasoning","Image segmentation"],a:3,e:"논문이 직접 다룬 주요 영역은 arithmetic, commonsense, symbolic reasoning이다."}
+];
+const mcqQuiz=document.getElementById("mcqQuiz");
+mcqData.forEach((d,i)=>{
+ const el=document.createElement("div");el.className="question";
+ el.innerHTML=`<div class="qtitle">${i+1}. ${d.q}</div><div class="answers">${d.opts.map((o,j)=>`<label class="answer"><input type="radio" name="m${i}" value="${j}"> ${String.fromCharCode(65+j)}. ${o}</label>`).join("")}</div><div class="feedback" id="mf${i}"></div>`;
+ mcqQuiz.appendChild(el);
+});
+document.getElementById("submitMcq").onclick=()=>{
+ let score=0;
+ mcqData.forEach((d,i)=>{
+  const chosen=document.querySelector(`input[name="m${i}"]:checked`), fb=document.getElementById("mf"+i);
+  if(chosen && Number(chosen.value)===d.a)score++;
+  fb.className="feedback show "+(chosen&&Number(chosen.value)===d.a?"correct":"incorrect");
+  fb.innerHTML=(chosen&&Number(chosen.value)===d.a?"정답 ✓ ":"오답 ✗ ")+d.e;
+ });
+ const r=document.getElementById("mcqResult");r.style.display="block";
+ r.innerHTML=`<strong>채점 결과: ${score}/${mcqData.length} (${Math.round(score/mcqData.length*100)}%)</strong><br>${score===mcqData.length?"모든 문항을 맞혔습니다.":"해설을 확인하고 틀린 개념을 다시 복습하세요."}`;
+};
+
+document.querySelectorAll(".tab").forEach(t=>t.onclick=()=>{
+ document.querySelectorAll(".tab").forEach(x=>x.classList.remove("active"));
+ document.querySelectorAll(".section").forEach(x=>x.classList.remove("active"));
+ t.classList.add("active");document.getElementById(t.dataset.tab).classList.add("active");
+});
+</script>
+</body>
+</html>
